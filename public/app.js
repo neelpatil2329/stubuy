@@ -23,7 +23,10 @@ let accountVersion = 0;
 let activity = { chats: [], orders: [], alerts: [] };
 let activityRequest;
 
-let view = { name: new URLSearchParams(location.search).get('view') === 'orders' ? 'orders' : 'browse' };
+const initialView = new URLSearchParams(location.search).get('view');
+let view = { name: ['orders', 'admin'].includes(initialView) ? initialView : 'browse' };
+let adminDashboard;
+let adminOffset = 0;
 let category = '';
 let pending;
 let photoIndex = 0;
@@ -142,7 +145,15 @@ function showProduct(page, item) {
     actions.append(button('Message seller', () => requireAccount(() => openChat(item))));
   }
 
-  info.append(actions);
+  if (item.cloud && item.seller !== activeUser()) {
+    actions.append(button('Report listing', () => requireAccount(async () => {
+      const reason = window.prompt('Why are you reporting this listing?');
+      if (reason === null) return;
+      if (!reason.trim() || reason.length > 500) throw new Error('Enter a report reason of up to 500 characters.');
+      await api('cloud-auth/report-listing', { id: item.id.slice(6), reason });
+      notice('Report submitted.');
+    })));
+  }  info.append(actions);
   detail.append(gallery, info);
   page.append(detail);
 }
@@ -361,8 +372,94 @@ function postListing(page) {
   });
   page.append(form);
 }
+async function refreshAdminDashboard(offset = adminOffset) {
+  const account = activeUser();
+  try {
+    const dashboard = await api('cloud-auth/admin/dashboard?offset=' + offset);
+    if (activeUser() !== account || view.name !== 'admin') return;
+    adminDashboard = dashboard;
+    adminOffset = offset;
+  } catch (error) {
+    adminDashboard = undefined;
+    if (view.name === 'admin') render();
+    throw error;
+  }
+  render();
+}
+
+function renderAdmin(page) {
+  page.append(node('h1', 'StuBuy admin'));
+  if (!activeUser()) return protectedPage(page, 'Sign in with your verified admin email.', () => go('admin'));
+  if (!adminDashboard) {
+    const form = node('form', undefined, 'stack');
+    const password = node('input');
+    password.type = 'password';
+    password.autocomplete = 'current-password';
+    field(form, 'Admin password', password, 'password');
+    const unlock = node('button', 'Unlock admin area', 'primary');
+    form.append(unlock);
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      if (unlock.disabled) return;
+      unlock.disabled = true;
+      const value = password.value;
+      password.value = '';
+      run(async () => {
+        try {
+          await api('cloud-auth/admin/unlock', { password: value });
+          await refreshAdminDashboard(0);
+        } finally { unlock.disabled = false; }
+      });
+    });
+    page.append(form);
+    return;
+  }
+
+  function moderationButton(id, hidden) {
+    return button(hidden ? 'Restore listing' : 'Hide listing', async () => {
+      await api('cloud-auth/admin/moderate', { id, hidden: !hidden });
+      cloudListings = await api('cloud-listings');
+      await refreshAdminDashboard();
+      notice(hidden ? 'Listing restored.' : 'Listing hidden.');
+    });
+  }
+
+  page.append(node('h2', 'Open reports'));
+  if (!adminDashboard.reports.length) page.append(node('p', 'No open reports on this page.'));
+  for (const report of adminDashboard.reports) {
+    const row = node('div', undefined, 'row');
+    const details = node('div');
+    details.append(node('strong', report.listings.title), node('p', report.reason));
+    row.append(details, moderationButton(report.listing_id, report.listings.hidden));
+    page.append(row);
+  }
+
+  page.append(node('h2', 'Listings'));
+  for (const item of adminDashboard.listings) {
+    const row = node('div', undefined, 'row');
+    row.append(node('span', item.title + ' · ' + item.college + (item.hidden ? ' · Hidden' : '')),
+      moderationButton(item.id, item.hidden));
+    page.append(row);
+  }
+
+  page.append(node('h2', 'Private phone numbers'));
+  for (const item of adminDashboard.profiles) {
+    const row = node('div', undefined, 'row');
+    row.append(node('span', item.display_name + ' · ' + item.college), node('span', item.phone));
+    page.append(row);
+  }
+  const paging = node('div', undefined, 'actions');
+  if (adminOffset) paging.append(button('Previous page', () => refreshAdminDashboard(adminOffset - 25)));
+  if (Object.values(adminDashboard).some(rows => rows.length === 25)) {
+    paging.append(button('Next page', () => refreshAdminDashboard(adminOffset + 25)));
+  }
+  page.append(paging);
+}
 function renderPage(page) {
   switch (view.name) {
+    case 'admin':
+      renderAdmin(page);
+      break;
     case 'profile':
       page.append(node('h1', 'My profile'));
       if (!activeUser()) {
@@ -655,6 +752,8 @@ async function signOut() {
   accountVersion++;
   user = null;
 
+  adminDashboard = undefined;
+  adminOffset = 0;
   registration = undefined;
   afterRegistration = undefined;
   activity = { chats: [], orders: [], alerts: [] };
@@ -807,7 +906,7 @@ async function refreshActivity() {
         if (view.name === 'product') render();
       }).catch(reportActivityError);
     }
-    if (view.name === 'post' || (view.name === 'profile' && !registration)) {
+    if (view.name === 'admin' || view.name === 'post' || (view.name === 'profile' && !registration)) {
       renderAlerts();
       get('tabs').querySelectorAll('button').forEach(tab => {
         if (tab.textContent.startsWith('Inbox')) tab.textContent = 'Inbox' + unreadLabel('inbox');

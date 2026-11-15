@@ -7,7 +7,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 
 try {
   process.loadEnvFile();
@@ -32,6 +32,24 @@ function testPayoutSimulationEnabled() {
 const supabaseUrl = process.env.SUPABASE_URL;
 const supabaseKey = process.env.SUPABASE_PUBLISHABLE_KEY;
 
+const isOrderId = value => typeof value === 'string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value);
+const adminEmail = process.env.STUBUY_ADMIN_EMAIL?.trim().toLowerCase();
+const adminPassword = process.env.STUBUY_ADMIN_PASSWORD;
+const adminLifetime = 15 * 60;
+const sameSecret = (left, right) => timingSafeEqual(
+  createHash('sha256').update(left).digest(), createHash('sha256').update(right).digest(),
+);
+
+function adminSignature(account, expiry) {
+  return createHmac('sha256', adminPassword).update(account + '.' + expiry).digest('hex');
+}
+
+function adminUnlocked(req, account) {
+  const match = /(?:^|;\s*)stu_admin=(\d{10})\.([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie ?? '');
+  if (!match) return false;
+  const [, expiry, signature] = match;
+  return Number(expiry) > Date.now() / 1000 && sameSecret(signature, adminSignature(account, expiry));
+}
 async function cloudListings() {
   if (!supabaseUrl || !supabaseKey) return [];
   const endpoint = new URL('/rest/v1/listings', supabaseUrl);
@@ -270,7 +288,7 @@ createServer(async (req, res) => {
         if (!token) token = (await refreshCloudSession(refreshToken))?.access_token;
         if (token) await supabase('/auth/v1/logout?scope=local', { token, method: 'POST' });
         return reply(res, 200, {}, { 'Set-Cookie': [
-          cloudCookie('', 0), 'cloud_refresh=; Path=/api/cloud-auth/; HttpOnly; SameSite=Strict; Max-Age=0' + secureCookie,
+          cloudCookie('', 0), 'stu_admin=; Path=/api/cloud-auth/; HttpOnly; SameSite=Strict; Max-Age=0' + secureCookie, 'cloud_refresh=; Path=/api/cloud-auth/; HttpOnly; SameSite=Strict; Max-Age=0' + secureCookie,
         ] });
       }
       if (method === 'POST' && (path.endsWith('/send') || path.endsWith('/verify'))) {
@@ -371,6 +389,73 @@ createServer(async (req, res) => {
         }
       }
 
+      if (method === 'POST' && path === '/api/cloud-auth/report-listing') {
+        if (!await currentAccount()) return reply(res, 401, { error: 'Sign in to report a listing.' });
+        const input = await readJson(req, 4096);
+        const reason = typeof input?.reason === 'string' ? input.reason.trim() : '';
+        if (!isOrderId(input?.id) || !reason || reason.length > 500) {
+          return reply(res, 400, { error: 'Add a report reason of up to 500 characters.' });
+        }
+        const result = await supabase('/rest/v1/rpc/report_stu_listing', {
+          token, method: 'POST', body: { listing_uuid: input.id, report_reason: reason },
+        });
+        if (!result.ok) return reply(res, 400, { error: 'This listing could not be reported.' });
+        return reply(res, 200, {});
+      }
+
+      if (path.startsWith('/api/cloud-auth/admin/')) {
+        const account = await currentAccount();
+        if (!account) return reply(res, 401, { error: 'Sign in with your verified admin email.' });
+        const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+        if (!adminEmail || (adminPassword?.length ?? 0) < 16 || !serviceKey
+          || !account.email_confirmed_at || account.email?.toLowerCase() !== adminEmail) {
+          return reply(res, 403, { error: 'Admin access is unavailable for this account.' });
+        }
+        if (method === 'POST' && path.endsWith('/unlock')) {
+          if (!allowAuthAttempt(req.socket.remoteAddress)) return reply(res, 429, { error: 'Too many attempts.' });
+          const input = await readJson(req, 4096);
+          if (typeof input?.password !== 'string' || !sameSecret(input.password, adminPassword)) {
+            return reply(res, 403, { error: 'Incorrect admin password.' });
+          }
+          const expiry = Math.floor(Date.now() / 1000) + adminLifetime;
+          const cookies = res.getHeader('Set-Cookie') ?? [];
+          return reply(res, 200, {}, { 'Set-Cookie': [...cookies, 'stu_admin=' + expiry + '.'
+            + adminSignature(account.id, expiry) + '; Path=/api/cloud-auth/; HttpOnly; SameSite=Strict; Max-Age='
+            + adminLifetime + secureCookie] });
+        }
+        if (!adminUnlocked(req, account.id)) return reply(res, 423, { error: 'Unlock the admin area with your password.' });
+        const headers = { apikey: serviceKey, Authorization: 'Bearer ' + serviceKey, 'Content-Type': 'application/json' };
+        if (method === 'GET' && path.endsWith('/dashboard')) {
+          const offset = Number(url.searchParams.get('offset') ?? '0');
+          if (!Number.isSafeInteger(offset) || offset < 0) return reply(res, 400, { error: 'Invalid page.' });
+          const resources = {
+            listings: '/rest/v1/listings?select=id,title,college,hidden&order=created_at.desc,id&limit=25',
+            reports: '/rest/v1/listing_reports?select=listing_id,reason,created_at,listings(title,hidden)&reviewed_at=is.null&order=created_at.desc,id&limit=25',
+            profiles: '/rest/v1/stu_profiles?select=display_name,college,phone&order=display_name,user_id&limit=25',
+          };
+          const entries = await Promise.all(Object.entries(resources).map(async ([name, target]) => {
+            const result = await fetch(new URL(target + '&offset=' + offset, supabaseUrl), {
+              headers, signal: AbortSignal.timeout(10000),
+            });
+            if (!result.ok) throw new Error('Admin data could not be loaded.');
+            return [name, await result.json()];
+          }));
+          return reply(res, 200, Object.fromEntries(entries));
+        }
+        if (method === 'POST' && path.endsWith('/moderate')) {
+          const input = await readJson(req, 4096);
+          if (!isOrderId(input?.id) || typeof input.hidden !== 'boolean') {
+            return reply(res, 400, { error: 'Choose a valid listing action.' });
+          }
+          const result = await fetch(new URL('/rest/v1/rpc/moderate_stu_listing', supabaseUrl), {
+            method: 'POST', headers, signal: AbortSignal.timeout(10000),
+            body: JSON.stringify({ listing_uuid: input.id, actor: account.id, should_hide: input.hidden }),
+          });
+          if (!result.ok) return reply(res, 502, { error: 'Could not update the listing.' });
+          return reply(res, 200, {});
+        }
+        return reply(res, 404, { error: 'Page not found.' });
+      }
       if (method === 'POST' && path === '/api/cloud-auth/payout/simulate') {
         const account = await currentAccount();
         if (!account) return reply(res, 401, { error: 'Sign in as the seller.' });
