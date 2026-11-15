@@ -30,7 +30,8 @@ let adminOffset = 0;
 let category = '';
 let pending;
 let photoIndex = 0;
-const inventory = () => [...cloudListings, ...sharedListings, ...data.listings, ...samples];
+const production = document.body.dataset.stubuyEnvironment === 'production';
+const inventory = () => production ? cloudListings : [...cloudListings, ...sharedListings, ...data.listings, ...samples];
 const product = id => inventory().find(item => item.id === id);
 const activeUser = () => user;
 const available = id => !product(id)?.sold && !product(id)?.reserved && !data.orders.some(order => order.items.some(item => item.id === id));
@@ -186,14 +187,16 @@ function checkout(page, ids) {
   const methods = node('fieldset', undefined, 'stack payment-methods');
   if (cloud.length && total > 0) {
     methods.append(node('legend', 'Payment options'));
-    for (const [value, label] of [['razorpay', 'UPI / online payment via Razorpay'], ['cod', 'Cash on delivery (COD)']]) {
+    const choices = [['cod', 'Cash on delivery (COD)']];
+    if (!production) choices.unshift(['razorpay', 'UPI / online payment via Razorpay']);
+    for (const [value, label] of choices) {
       const choice = node('input');
-      Object.assign(choice, { type: 'radio', name: 'payment-method', value, checked: value === 'razorpay' });
+      Object.assign(choice, { type: 'radio', name: 'payment-method', value, checked: value === choices[0][0] });
       const option = node('label');
       option.append(choice, document.createTextNode(' ' + label));
       methods.append(option);
     }
-    page.append(methods, node('p', 'The seller accepts first. Then pay online in Orders or pay in cash when you receive the item.'));
+    page.append(methods, node('p', production ? 'The seller accepts first. Pay in cash when you receive the item.' : 'The seller accepts first. Then pay online in Orders or pay in cash when you receive the item.'));
   } else {
     page.append(node('p', cloud.length ? 'This reserves the item. No payment is needed.' : 'Preview order. No payment will be collected.'));
   }
@@ -204,7 +207,7 @@ function checkout(page, ids) {
     if (cloud.length) {
       placing = true;
       try {
-        const method = methods.querySelector('input:checked')?.value ?? 'razorpay';
+        const method = methods.querySelector('input:checked')?.value ?? (production ? 'cod' : 'razorpay');
         await api('cloud-auth/activity/order', { ids: ids.map(id => id.slice(6)), ...(method === 'cod' && { method }) });
         cloud.forEach(item => { item.reserved = true; });
         save({ cart: data.cart.filter(id => !ids.includes(id)) });

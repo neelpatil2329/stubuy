@@ -287,7 +287,9 @@ createServer(async (req, res) => {
     if (method === 'GET' && Object.hasOwn(files, path)) {
       const [file, mime] = files[path];
       res.writeHead(200, { ...securityHeaders, 'Content-Type': mime });
-      return res.end(readFileSync(new URL('./public/' + file, import.meta.url)));
+      const content = readFileSync(new URL('./public/' + file, import.meta.url));
+      return res.end(path === '/' ? content.toString('utf8')
+        .replace('<body>', '<body data-stubuy-environment="' + environment + '">') : content);
     }
     if (supabaseUrl && supabaseKey && path.startsWith('/api/cloud-auth/')) {
       let token = /(?:^|;\s*)cloud_session=([A-Za-z0-9_.-]+)(?:;|$)/.exec(req.headers.cookie ?? '')?.[1];
@@ -625,7 +627,11 @@ createServer(async (req, res) => {
           if (input.method !== undefined && !['razorpay', 'cod'].includes(input.method)) {
             return reply(res, 400, { error: 'Choose a valid payment method.' });
           }
-          args = { listing_ids: ids, ...(input.method && { method: input.method }) };
+          if (environment === 'production' && input.method && input.method !== 'cod') {
+            return reply(res, 400, { error: 'Production checkout currently offers Cash on Delivery.' });
+          }
+          const paymentMethod = environment === 'production' ? 'cod' : input.method;
+          args = { listing_ids: ids, ...(paymentMethod && { method: paymentMethod }) };
         } else if (operation === 'open_listing_chat') {
           if (!isUuid(input?.id)) return reply(res, 400, { error: 'Choose a valid listing.' });
           args = { listing: input.id };
