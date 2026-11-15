@@ -540,6 +540,21 @@ function renderPage(page) {
           }), 'primary');
           actions.append(control);
         }
+        if (isSeller && item.payoutStatus) {
+          const state = item.payoutStatus === 'simulated_settled' ? 'Simulated settlement' : 'Pending';
+          details.append(node('p', 'Test payout · ' + state + ' · ' + money.format(item.payoutAmount)));
+          if (item.payoutStatus === 'pending' && activity.simulatePayouts) {
+            const simulate = button('Simulate payout settlement', async () => {
+              simulate.disabled = true;
+              try {
+                await api('cloud-auth/payout/simulate', { id: item.id });
+                await refreshActivity();
+                notice('Test payout settled in StuBuy. No money was transferred.');
+              } finally { simulate.disabled = false; }
+            });
+            actions.append(simulate);
+          }
+        }
         if (isSeller && item.status === 'paid' && item.paymentMethod === 'razorpay' && !item.receivedAt
           && item.refundStatus !== 'failed') {
           const refund = button(item.refundStatus === 'pending' ? 'Resume test refund' : 'Issue full test refund', () => requireAccount(async () => {

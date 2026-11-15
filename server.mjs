@@ -362,6 +362,28 @@ createServer(async (req, res) => {
         }
       }
 
+      if (method === 'POST' && path === '/api/cloud-auth/payout/simulate') {
+        const account = await currentAccount();
+        if (!account) return reply(res, 401, { error: 'Sign in as the seller.' });
+        const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+        if (process.env.STUBUY_SIMULATE_PAYOUTS !== 'true' || !testPaymentsConfigured() || !key) {
+          return reply(res, 503, { error: 'Test payout simulation is disabled.' });
+        }
+        const orderId = (await readJson(req, 4096))?.id;
+        if (typeof orderId !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(orderId)) {
+          return reply(res, 400, { error: 'Choose a valid order.' });
+        }
+        const saved = await fetch(new URL('/rest/v1/rpc/simulate_seller_payout', supabaseUrl), {
+          method: 'POST',
+          headers: { apikey: key, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ order_uuid: orderId, seller_uuid: account.id }),
+          signal: AbortSignal.timeout(10000),
+        });
+        if (saved.status === 403) return reply(res, 403, { error: 'This test payout is unavailable for your account.' });
+        if (saved.status === 404) return reply(res, 503, { error: 'Apply the seller test payouts migration first.' });
+        if (!saved.ok) return reply(res, 502, { error: 'Could not update the test payout.' });
+        return reply(res, 200, { status: 'simulated_settled' });
+      }
       if (method === 'POST' && ['/api/cloud-auth/refund/start', '/api/cloud-auth/refund/check'].includes(path)) {
         if (!await currentAccount()) return reply(res, 401, { error: 'Sign in to view refunds.' });
         const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -509,7 +531,10 @@ createServer(async (req, res) => {
         if (response.status === 403) return reply(res, 403, { error: 'This record is unavailable for your account.' });
         if (response.status === 400) return reply(res, 400, { error: operation === 'confirm_order_receipt' ? 'The seller must accept and any required payment must be verified before you can confirm receipt.' : ['accept_cloud_order', 'close_unpaid_order'].includes(operation) ? 'This order is no longer eligible for that action.' : 'Check the details and try again.' });
         if (!response.ok) return reply(res, 502, { error: 'Cloud Inbox is temporarily unavailable.' });
-        if (operation === 'chat_activity') return reply(res, 200, await response.json());
+        if (operation === 'chat_activity') {
+          return reply(res, 200, { ...await response.json(),
+            simulatePayouts: process.env.STUBUY_SIMULATE_PAYOUTS === 'true' && testPaymentsConfigured() });
+        }
         if (operation === 'open_listing_chat') return reply(res, 200, { id: await response.json() });
         return reply(res, 200, {});
       }
