@@ -89,6 +89,7 @@ function card(item) {
   link.append(photo(item));
   const details = node('div', undefined, 'card-details');
   details.append(node('h3', item.title), node('p', college(item)), node('strong', money.format(item.price)));
+  if (item.photos.length > 1) details.append(node('p', item.photos.length + ' photos'));
   if (!available(item.id)) details.append(node('p', item.reserved ? 'Reserved' : 'Sold'));
   link.append(details);
   article.append(link);
@@ -122,9 +123,11 @@ function showProduct(page, item) {
   const gallery = node('div', undefined, 'gallery');
   gallery.append(photo(item, photoIndex));
   if (item.photos.length > 1) {
-    const picker = node('div', undefined, 'actions');
+    const picker = node('div', undefined, 'actions gallery-thumbnails');
     item.photos.forEach((_, index) => {
-      const control = button('Photo ' + (index + 1), () => { photoIndex = index; render(); });
+      const control = button('', () => { photoIndex = index; render(); });
+      control.append(photo(item, index));
+      control.setAttribute('aria-label', 'Show photo ' + (index + 1));
       control.setAttribute('aria-pressed', String(index === photoIndex));
       picker.append(control);
     });
@@ -351,20 +354,52 @@ function postListing(page) {
   field(form, 'Price in rupees', price, 'price');
   const images = node('input');
   Object.assign(images, { type: 'file', multiple: true, accept: 'image/jpeg,image/png,image/webp' });
-  field(form, 'Product photos (up to 4)', images, 'photos');
+  field(form, 'Add product photos (up to 4)', images, 'photos');
+  images.required = false;
+  const selectedPhotos = [];
+  const photoStatus = node('p');
+  photoStatus.setAttribute('role', 'status');
+  const photoList = node('ul');
+  function showSelectedPhotos() {
+    photoStatus.textContent = selectedPhotos.length + ' of 4 photos added. You can add them one at a time.';
+    photoList.replaceChildren(...selectedPhotos.map((file, index) => {
+      const item = node('li', file.name);
+      const remove = button('Remove', () => {
+        selectedPhotos.splice(index, 1);
+        showSelectedPhotos();
+      });
+      remove.setAttribute('aria-label', 'Remove ' + file.name);
+      item.append(' ', remove);
+      return item;
+    }));
+  }
+  images.addEventListener('change', () => {
+    const files = Array.from(images.files);
+    images.value = '';
+    if (selectedPhotos.length + files.length > 4) {
+      notice('You can add up to four product photos.');
+      return;
+    }
+    selectedPhotos.push(...files);
+    showSelectedPhotos();
+    notice();
+  });
+  form.append(photoStatus, photoList);
+  showSelectedPhotos();
   const submit = node('button', 'Publish listing', 'primary');
   form.append(submit);
   form.addEventListener('submit', event => {
     event.preventDefault();
     run(async () => {
       if (![title, description, campus].every(input => input.value.trim())) throw new Error('Fill in all listing details.');
-      if (!images.files.length || images.files.length > 4) throw new Error('Choose between 1 and 4 photos.');
+      if (submit.disabled) return;
+      if (!selectedPhotos.length) throw new Error('Add at least one product photo.');
       const seller = activeUser();
       const listing = { id: crypto.randomUUID(), seller, title: title.value.trim(), description: description.value.trim(),
         college: campus.value.trim(), category: kind.value, price: Number(price.value) };
       submit.disabled = true;
       try {
-        listing.photos = await Promise.all([...images.files].map(readPhoto));
+        listing.photos = await Promise.all(selectedPhotos.map(readPhoto));
         if (seller !== activeUser()) return;
         await api('cloud-auth/publish', listing);
         cloudListings = await api('cloud-listings');
