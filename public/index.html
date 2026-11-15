@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>StuBuy | Campus marketplace</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <header>
+    <nav aria-label="Account and shopping">
+      <button id="menu-toggle" class="icon-button" aria-label="Open marketplace menu" aria-controls="menu"><span class="menu-icon" aria-hidden="true"></span></button><button class="brand" data-page="browse"><svg class="brand-mark" viewBox="0 0 32 32" width="30" height="30" aria-hidden="true" focusable="false"><path d="M23.7 5.5C18.1 1.8 9 3.1 5.2 9.5C.8 16.4 4.7 25.5 11.6 28C18.2 30.3 26.6 26.2 28 19.3C29.4 12 24 6.7 17.5 7.2C11.1 7 7.2 12.1 8.1 17.7C8.8 22.6 14.1 25.1 18.8 23.1C23.5 21 24.7 15.7 21.5 12.7C18.8 10.1 14.2 11.2 12.8 14.2C11.4 17.6 14 20.5 17 19.6C19.3 19 20.2 16.2 18.4 15.1C17.2 14.4 15.7 15.3 16.1 16.7" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/></svg>StuBuy</button>
+      <div class="actions">
+        <form id="top-search" role="search"><input id="search" type="search" aria-label="Search products" placeholder="Search products"><button class="icon-button" aria-label="Search"><span class="search-icon" aria-hidden="true"></span></button></form><button id="account" class="icon-button"><span class="person-icon" aria-hidden="true"></span></button>
+        <button data-page="cart" id="cart-tab" class="icon-button" aria-label="Cart"><span class="cart-icon" aria-hidden="true"></span><span id="cart-count" hidden></span></button>
+        <button class="primary" data-page="post">Post a listing</button>
+      </div>
+    </nav>
+
+  </header>
+  <dialog id="menu" aria-labelledby="menu-heading">
+    <div class="menu-heading"><h2 id="menu-heading">Explore StuBuy</h2><button type="button" id="menu-close" class="icon-button" aria-label="Close marketplace menu">×</button></div>
+    <nav id="tabs" aria-label="Marketplace sections"></nav>
+  </dialog>
+  <main>
+    <section id="browse">
+      <div class="hero">
+        <h1>Buy and sell second-hand on campus.</h1>
+        <p>Find affordable books, electronics, clothes and more from students at your college and beyond. List what you no longer need so another student can put it to use.</p>
+        <a class="primary hero-link" href="#category-title">Browse products <span aria-hidden="true">↓</span></a>
+      </div>
+      <div class="market-header">
+        <h2 id="category-title">All listings</h2>
+        <div class="actions filters">
+
+          <select id="college-filter" aria-label="Filter by college"></select>
+          <select id="sort" aria-label="Sort listings">
+            <option value="new">Newest first</option><option value="low">Price low to high</option>
+            <option value="high">Price high to low</option>
+          </select>
+        </div>
+      </div>
+      <div id="results" class="grid"></div>
+    </section>
+    <section id="page" hidden></section>
+    <div id="alerts" aria-live="polite"></div><p id="notice" role="status" aria-live="polite"></p>
+  </main>
+  <dialog id="auth-dialog">
+    <form id="auth-form">
+      <button class="close" type="button" aria-label="Close sign-in" id="close-auth">×</button>
+      <h2>Sign in or register</h2>
+      <p>Verify your email address or phone number to post to StuBuy.</p>
+      <label>Email or phone <input name="identifier" required maxlength="254" autocomplete="username"></label>
+      <label>Verification code <input name="code" inputmode="numeric" maxlength="10" autocomplete="one-time-code"></label>
+      <div class="actions"><button value="send">Send code</button><button value="verify" class="primary">Verify and sign in</button></div>
+      <p id="auth-error" role="alert"></p>
+    </form>
+  </dialog>
+</body>
+</html>
