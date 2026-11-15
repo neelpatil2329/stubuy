@@ -9,6 +9,8 @@ services:
     envVars:
       - key: NODE_VERSION
         value: 24.22.1
+      - key: STUBUY_PUBLIC_ORIGIN
+        value: https://stubuy-staging.onrender.com
       - key: SUPABASE_URL
         sync: false
       - key: SUPABASE_PUBLISHABLE_KEY

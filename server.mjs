@@ -203,6 +203,7 @@ createServer(async (req, res) => {
       const raw = await readRaw(req, 256_000);
       if (!raw) return reply(res, 413, { error: 'Webhook body is too large.' });
       if (!verifyRazorpaySignature(raw, req.headers['x-razorpay-signature'], secret)) {
+        console.warn('Razorpay webhook: signature rejected.');
         return reply(res, 401, { error: 'Invalid webhook signature.' });
       }
       let event;
@@ -213,6 +214,9 @@ createServer(async (req, res) => {
       }
       try {
         await reconcileRazorpayEvent(event, supabaseUrl, serviceKey);
+        if (['payment_link.paid', 'refund.processed', 'refund.failed'].includes(event?.event)) {
+          console.info('Razorpay webhook accepted:', event.event);
+        }
         return reply(res, 200, { received: true });
       } catch (error) {
         console.error('Razorpay webhook:', error.message);
