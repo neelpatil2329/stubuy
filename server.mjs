@@ -22,6 +22,13 @@ const secureCookie = hostedOrigin ? '; Secure' : '';
 const cloudOnly = Boolean(hostedOrigin);
 const smsRegistrationEnabled = process.env.STUBUY_REQUIRE_SMS === 'true';
 
+function testPayoutSimulationEnabled() {
+  const setting = process.env.STUBUY_SIMULATE_PAYOUTS?.trim();
+  const enabled = !setting
+    ? hostedOrigin === 'https://stubuy-staging.onrender.com'
+    : setting === 'true';
+  return enabled && testPaymentsConfigured() && Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY);
+}
 const supabaseUrl = process.env.SUPABASE_URL;
 const supabaseKey = process.env.SUPABASE_PUBLISHABLE_KEY;
 
@@ -193,7 +200,9 @@ createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     const path = url.pathname;
     const method = req.method;
-    if (method === 'GET' && path === '/healthz') return reply(res, 200, { ok: true });
+    if (method === 'GET' && path === '/healthz') {
+      return reply(res, 200, { ok: true, testPayoutSimulation: testPayoutSimulationEnabled() });
+    }
     if (method === 'POST' && path === '/api/webhooks/razorpay') {
       const secret = process.env.RAZORPAY_WEBHOOK_SECRET;
       const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -366,7 +375,7 @@ createServer(async (req, res) => {
         const account = await currentAccount();
         if (!account) return reply(res, 401, { error: 'Sign in as the seller.' });
         const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-        if (process.env.STUBUY_SIMULATE_PAYOUTS !== 'true' || !testPaymentsConfigured() || !key) {
+        if (!testPayoutSimulationEnabled()) {
           return reply(res, 503, { error: 'Test payout simulation is disabled.' });
         }
         const orderId = (await readJson(req, 4096))?.id;
@@ -533,7 +542,7 @@ createServer(async (req, res) => {
         if (!response.ok) return reply(res, 502, { error: 'Cloud Inbox is temporarily unavailable.' });
         if (operation === 'chat_activity') {
           return reply(res, 200, { ...await response.json(),
-            simulatePayouts: process.env.STUBUY_SIMULATE_PAYOUTS === 'true' && testPaymentsConfigured() });
+            simulatePayouts: testPayoutSimulationEnabled() });
         }
         if (operation === 'open_listing_chat') return reply(res, 200, { id: await response.json() });
         return reply(res, 200, {});
