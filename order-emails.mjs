@@ -6,7 +6,8 @@ const subjects = {
 
 export function startOrderEmails(supabaseUrl) {
   const { SUPABASE_SERVICE_ROLE_KEY: databaseKey, BREVO_API_KEY: apiKey, STUBUY_SENDER_EMAIL: sender } = process.env;
-  if (!supabaseUrl || !databaseKey || !apiKey || !sender) return;
+  const status = { configured: Boolean(supabaseUrl && databaseKey && apiKey && sender), queueReachable: false };
+  if (!status.configured) return status;
 
   async function queue(query, changes) {
     const endpoint = new URL('/rest/v1/order_receipt_emails', supabaseUrl);
@@ -29,7 +30,9 @@ export function startOrderEmails(supabaseUrl) {
     try {
       const due = new Date().toISOString();
       const ready = { sent_at: 'is.null', next_attempt_at: 'lte.' + due };
+      status.queueReachable = false;
       const rows = await queue({ ...ready, select: 'order_id,recipient_email,event', order: 'next_attempt_at.asc', limit: '10' });
+      status.queueReachable = true;
       for (const { order_id, recipient_email, event } of rows) {
         const key = { order_id: 'eq.' + order_id, event: 'eq.' + event };
         const lease = new Date(Date.now() + 300000).toISOString();
@@ -63,4 +66,5 @@ export function startOrderEmails(supabaseUrl) {
   }
   setInterval(deliver, 15000).unref();
   void deliver();
+  return status;
 }

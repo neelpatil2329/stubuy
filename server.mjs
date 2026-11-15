@@ -234,13 +234,14 @@ async function readJson(req, limit = 3_000_000) {
   }
 }
 
+let orderEmailStatus;
 createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://localhost');
     const path = url.pathname;
     const method = req.method;
     if (method === 'GET' && path === '/healthz') {
-      return reply(res, 200, { ok: true, testPayoutSimulation: testPayoutSimulationEnabled() });
+      return reply(res, 200, { ok: true, testPayoutSimulation: testPayoutSimulationEnabled(), orderEmail: orderEmailStatus });
     }
     if (method === 'POST' && path === '/api/webhooks/razorpay') {
       const secret = process.env.RAZORPAY_WEBHOOK_SECRET;
@@ -866,5 +867,5 @@ createServer(async (req, res) => {
   }
 }).listen(Number(process.env.PORT ?? process.env.RETRADE_PORT ?? 3000), cloudOnly ? '0.0.0.0' : '127.0.0.1', function () {
   console.log(`StuBuy is running at http://127.0.0.1:${this.address().port}`);
-  startOrderEmails(supabaseUrl);
+  orderEmailStatus = startOrderEmails(supabaseUrl);
 });
