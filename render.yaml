@@ -9,6 +9,8 @@ services:
     envVars:
       - key: NODE_VERSION
         value: 24.22.1
+      - key: STUBUY_ENVIRONMENT
+        value: staging
       - key: STUBUY_PUBLIC_ORIGIN
         value: https://stubuy-staging.onrender.com
       - key: STUBUY_SIMULATE_PAYOUTS

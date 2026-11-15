@@ -74,3 +74,18 @@ Once the service is reachable, register its /api/webhooks/razorpay URL in
 Razorpay Test Mode and test with the buyer's browser closed. The free staging
 instance sleeps when idle, which can delay webhook processing and order email
 delivery. Use an always-on service before relying on timely delivery.
+
+## Production data separation
+
+The existing StuBuy Supabase project is for staging. Create a separate Supabase
+project for production. Start with an empty database and photo bucket so staging
+accounts, orders, and uploads never enter production. Apply the SQL migrations
+in filename order, skipping 20261115000600_sms_registration.sql while phone
+verification is paused. Configure production Auth email templates and SMTP
+separately before accepting signups.
+
+Create a separate hosted service with STUBUY_ENVIRONMENT=production, its own
+HTTPS STUBUY_PUBLIC_ORIGIN, and the new project's SUPABASE_URL,
+SUPABASE_PUBLISHABLE_KEY, and SUPABASE_SERVICE_ROLE_KEY. Set up separate admin
+and email settings. Leave Razorpay credentials and payout simulation disabled
+until live payment support is ready.

@@ -32,6 +32,27 @@ function testPayoutSimulationEnabled() {
 const supabaseUrl = process.env.SUPABASE_URL;
 const supabaseKey = process.env.SUPABASE_PUBLISHABLE_KEY;
 
+const stagingDatabase = 'https://ronjqkdoaymibioiugmm.supabase.co';
+const environment = process.env.STUBUY_ENVIRONMENT ?? (cloudOnly ? 'staging' : 'local');
+if (!['local', 'staging', 'production'].includes(environment)) {
+  throw new Error('STUBUY_ENVIRONMENT must be local, staging, or production.');
+}
+if (environment === 'production') {
+  if (!hostedOrigin || hostedOrigin === 'https://stubuy-staging.onrender.com') {
+    throw new Error('Production requires its own HTTPS origin.');
+  }
+  if (!supabaseUrl || !supabaseKey || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    throw new Error('Production requires its own Supabase URL and keys.');
+  }
+  const project = new URL(supabaseUrl);
+  if (project.protocol !== 'https:' || project.origin === stagingDatabase) {
+    throw new Error('Production requires a separate HTTPS Supabase project.');
+  }
+  if (process.env.STUBUY_SIMULATE_PAYOUTS === 'true' || process.env.RAZORPAY_KEY_ID
+    || process.env.RAZORPAY_KEY_SECRET || process.env.RAZORPAY_WEBHOOK_SECRET) {
+    throw new Error('Production payment credentials and payout simulation must stay disabled until live integration is ready.');
+  }
+}
 const isOrderId = value => typeof value === 'string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value);
 const adminEmail = process.env.STUBUY_ADMIN_EMAIL?.trim().toLowerCase();
 const adminPassword = process.env.STUBUY_ADMIN_PASSWORD;
