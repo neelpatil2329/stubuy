@@ -320,6 +320,13 @@ function protectedPage(page, text, action) {
   if (accountLoading) { page.append(node('p', 'Checking your sign-in…')); return; }
   page.append(node('p', text), button('Sign in or register', () => requireAccount(action), 'primary'));
 }
+const chatDate = new Intl.DateTimeFormat('en-IN', {
+  weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata',
+});
+const chatTime = new Intl.DateTimeFormat('en-IN', {
+  hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata',
+});
+
 function inbox(page) {
   page.append(node('h1', 'Inbox'));
   if (!activeUser()) return protectedPage(page, 'Sign in to see your conversations.', () => go('inbox'));
@@ -340,6 +347,7 @@ function inbox(page) {
     person.chats.push(chat);
     chat.messages.forEach((message, index) => person.messages.push({
       message, order: peer?.messageIds?.[index] ?? index, chatId: chat.id,
+      sentAt: peer?.messageTimes?.[index] ?? message.sentAt,
     }));
   }
   const conversations = [...people.values()];
@@ -389,10 +397,29 @@ function inbox(page) {
   const messages = node('div', undefined, 'messages');
   messages.setAttribute('aria-label', 'Conversation messages');
   if (!selected.messages.length) messages.append(node('p', 'Send a message to start the conversation.', 'chat-empty'));
-  for (const { message } of selected.messages) {
+  const today = chatDate.format(new Date());
+  const yesterday = chatDate.format(Date.now() - 86_400_000);
+  let previousDay;
+  for (const { message, sentAt } of selected.messages) {
+    const date = sentAt ? new Date(sentAt) : null;
+    const hasTime = date && Number.isFinite(date.getTime());
+    if (hasTime) {
+      const day = chatDate.format(date);
+      if (day !== previousDay) {
+        const separator = node('div', day === today ? 'Today' : day === yesterday ? 'Yesterday' : day, 'chat-date');
+        messages.append(separator);
+        previousDay = day;
+      }
+    }
     const mine = fromMe(message);
     const bubble = node('div', undefined, 'message' + (mine ? ' message-mine' : ''));
     bubble.append(node('strong', mine ? 'You' : name), node('p', message.text));
+    if (hasTime) {
+      const time = node('time', chatTime.format(date), 'message-time');
+      time.dateTime = date.toISOString();
+      time.title = chatDate.format(date) + ' · ' + chatTime.format(date) + ' IST';
+      bubble.append(time);
+    }
     messages.append(bubble);
   }
   const form = node('form', undefined, 'chat-composer');
@@ -417,7 +444,9 @@ function inbox(page) {
         } finally { send.disabled = false; }
         return;
       }
-      const updated = { ...chat, messages: [...chat.messages, { from: activeUser(), text: input.value.trim() }] };
+      const updated = { ...chat, messages: [...chat.messages, {
+        from: activeUser(), text: input.value.trim(), sentAt: new Date().toISOString(),
+      }] };
       save({ chats: data.chats.map(item => item.id === chat.id ? updated : item) });
       render();
     });

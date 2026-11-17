@@ -127,6 +127,8 @@ button[aria-pressed="true"] { background: #dceacc; border-color: #457548; }
 .message-mine { justify-self: end; border-color: #c9debe; border-radius: 14px 4px 14px 14px; background: #e0efd8; }
 .message strong { font-size: .78rem; color: #49604b; }
 .message p { margin: 4px 0 0; white-space: pre-wrap; }
+.chat-date { justify-self: center; margin: 6px 0 3px; padding: 3px 10px; border-radius: 20px; color: #49604b; background: #e4eddf; font-size: .78rem; font-weight: 700; }
+.message-time { display: block; margin-top: 3px; color: #49604b; font-size: .72rem; text-align: right; white-space: nowrap; }
 .chat-composer { display: flex; gap: 8px; padding: 12px; border-top: 1px solid #dbe3d6; }
 .chat-composer input { flex: 1; min-width: 0; }
 @media (max-width: 620px) { .detail { grid-template-columns: 1fr; } .filters { width: 100%; } }
