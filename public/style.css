@@ -68,6 +68,7 @@ button[aria-pressed="true"] { background: #dceacc; border-color: #457548; }
 .product-card { display: block; width: 100%; text-align: left; border: 0; padding: 0; border-radius: 0; }
 .product-card .card-details { padding: 16px; }
 .product-card .card-details p { font-size: .9rem; font-weight: normal; color: #49604b; }
+.listing-attribution { color: #49604b; line-height: 1.45; }
 .placeholder { background: #e5eddd; color: #49604b; display: grid; place-items: center; min-height: 180px; font-weight: normal; }
 #page { padding: clamp(24px, 5vw, 52px) 0 32px; }
 #page h1 { font-size: clamp(34px, 6vw, 58px); letter-spacing: -.055em; line-height: 1.08; margin: 0 0 24px; }

@@ -76,7 +76,7 @@ async function cloudListings(owner) {
   if (!supabaseUrl || !supabaseKey) return [];
   const endpoint = new URL('/rest/v1/listings', supabaseUrl);
   endpoint.search = new URLSearchParams({
-    select: '*,listing_photos(position,object_path)',
+    select: '*,seller_name:listing_seller_name,listing_photos(position,object_path)',
     order: 'created_at.desc,id.desc',
     limit: '100',
   });
@@ -106,6 +106,7 @@ async function cloudListings(owner) {
     reserved: item.reserved === true && item.sold !== true,
     sold: item.sold === true,
     seller: 'cloud-user-' + item.seller_id,
+    sellerName: item.seller_name,
   }));
 }
 

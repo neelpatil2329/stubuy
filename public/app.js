@@ -17,7 +17,7 @@ const samples = [
   { id: 'sample-headphones', title: 'Wireless headphones', description: 'Bluetooth headphones with a charging cable.', college: 'Delhi University', category: 'Electronics', price: 1450 },
   { id: 'sample-notes', title: 'Sketchbook and markers', description: 'An unused A4 sketchbook with a set of fine-tip markers.', college: 'Mumbai University', category: 'Stationery', price: 350 },
   { id: 'sample-jacket', title: 'Denim jacket', description: 'Size M. Lightly worn, with two front pockets.', college: 'Delhi University', category: 'Clothes', price: 800 },
-].map(item => ({ ...item, seller: item.id, photos: [] }));
+].map(item => ({ ...item, seller: item.id, sellerName: 'StuBuy demo', photos: [] }));
 
 function load() {
   try { return JSON.parse(localStorage.getItem(storageKey)); } catch { return null; }
@@ -135,6 +135,10 @@ function photo(item, index = 0) {
   return image;
 }
 function college(item) { return item.college || 'College unavailable'; }
+function listingAttribution(item) {
+  const seller = item.sellerName || 'StuBuy member';
+  return node('p', 'Posted by ' + seller + ' · ' + college(item), 'listing-attribution');
+}
 function card(item, ownListing = false) {
   const article = node('article');
   const link = button('', () => {
@@ -143,7 +147,7 @@ function card(item, ownListing = false) {
   }, 'product-card');
   link.append(photo(item));
   const details = node('div', undefined, 'card-details');
-  details.append(node('h3', item.title), node('p', college(item)), node('strong', money.format(item.price)));
+  details.append(node('h3', item.title), listingAttribution(item), node('strong', money.format(item.price)));
   if (item.photos.length > 1) details.append(node('p', item.photos.length + ' photos'));
   if (item.sold || item.reserved || !available(item.id)) details.append(node('p', item.reserved ? 'Reserved' : 'Sold'));
   link.append(details);
@@ -189,7 +193,7 @@ function showProduct(page, item) {
     gallery.append(picker);
   }
   const info = node('div');
-  info.append(node('p', item.category, 'muted'), node('h1', item.title), node('p', college(item)), node('strong', money.format(item.price), 'price'), node('p', item.description));
+  info.append(node('p', item.category, 'muted'), node('h1', item.title), listingAttribution(item), node('strong', money.format(item.price), 'price'), node('p', item.description));
   const actions = node('div', undefined, 'actions');
   if (canBuy(item)) {
     actions.append(button(data.cart.includes(item.id) ? 'View cart' : 'Add to cart', () => {
