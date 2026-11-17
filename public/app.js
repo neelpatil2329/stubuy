@@ -1092,6 +1092,7 @@ function renderPage(page) {
           }
         }
         if (item.expiresAt) orderFact(details, 'Seller response due', orderDate.format(new Date(item.expiresAt)));
+        else if (item.reminderAt) orderFact(details, 'Seller reminder', 'Scheduled for ' + orderDate.format(new Date(item.reminderAt)));
         const actions = node('div', undefined, 'actions order-actions');
         if (needsSellerResponse(item) || (isBuyer && item.status === 'pending' && !item.receivedAt)) {
           const label = isBuyer ? 'Cancel order' : 'Decline order';

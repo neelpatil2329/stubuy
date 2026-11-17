@@ -2,6 +2,7 @@ const subjects = {
   new_order: 'You received a StuBuy order',
   seller_accepted: 'The seller accepted your StuBuy order',
   receipt_confirmed: 'Your StuBuy receipt is confirmed',
+  seller_reminder: 'Reminder: respond to your StuBuy order',
 };
 
 const emailDelayMs = 15 * 60 * 1000;
@@ -15,19 +16,31 @@ export function startOrderEmails(supabaseUrl) {
   const { SUPABASE_SERVICE_ROLE_KEY: databaseKey, BREVO_API_KEY: apiKey, STUBUY_SENDER_EMAIL: sender } = process.env;
   const status = { configured: Boolean(supabaseUrl && databaseKey && apiKey && sender), queueReachable: false, overdue: false, checkedAt: null };
   if (!status.configured) return status;
+  const auth = { apikey: databaseKey, Authorization: 'Bearer ' + databaseKey };
 
   async function queue(query, changes) {
     const endpoint = new URL('/rest/v1/order_receipt_emails', supabaseUrl);
     endpoint.search = new URLSearchParams(query);
     const response = await fetch(endpoint, {
       method: changes ? 'PATCH' : 'GET',
-      headers: { apikey: databaseKey, Authorization: 'Bearer ' + databaseKey,
+      headers: { ...auth,
         'Content-Type': 'application/json', Prefer: 'return=representation' },
       body: changes ? JSON.stringify(changes) : undefined,
       signal: AbortSignal.timeout(10000),
     });
     if (!response.ok) throw new Error('Receipt queue HTTP ' + response.status);
     return response.json();
+  }
+
+  async function isAwaitingSeller(orderId) {
+    const endpoint = new URL('/rest/v1/orders', supabaseUrl);
+    endpoint.search = new URLSearchParams({
+      select: 'id', id: 'eq.' + orderId, status: 'eq.pending', accepted_at: 'is.null',
+      received_at: 'is.null', payment_started_at: 'is.null',
+    });
+    const response = await fetch(endpoint, { headers: auth, signal: AbortSignal.timeout(10000) });
+    if (!response.ok) throw new Error('Could not verify the seller reminder is still needed');
+    return (await response.json()).length > 0;
   }
 
   let running = false;
@@ -49,11 +62,15 @@ export function startOrderEmails(supabaseUrl) {
         const claimed = await queue({ ...ready, ...key }, { next_attempt_at: lease });
         if (!claimed.length) continue;
         const subject = subjects[event];
+        if (event === 'seller_reminder' && !await isAwaitingSeller(order_id)) continue;
+        const textContent = event === 'seller_reminder'
+          ? 'Your order has been waiting for a response for 48 hours. Open Orders > Orders received in StuBuy and accept or decline it within 24 hours. If you do neither, StuBuy will cancel the order and remove the listing. If you have already responded in StuBuy, you can disregard this message. Order reference ' + order_id + '.'
+          : subject + '. Open Orders in StuBuy for details. Order reference ' + order_id + '.';
         const response = await fetch('https://api.brevo.com/v3/smtp/email', {
           method: 'POST',
           headers: { 'api-key': apiKey, 'Content-Type': 'application/json' },
           body: JSON.stringify({ sender: { email: sender, name: 'StuBuy' }, to: [{ email: recipient_email }],
-            subject, textContent: subject + '. Open Orders in StuBuy for details. Order reference ' + order_id + '.' }),
+            subject, textContent }),
           signal: AbortSignal.timeout(10000),
         });
         if (!response.ok) {
