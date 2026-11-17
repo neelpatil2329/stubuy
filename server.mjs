@@ -460,7 +460,7 @@ createServer(async (req, res) => {
           const offset = Number(url.searchParams.get('offset') ?? '0');
           if (!Number.isSafeInteger(offset) || offset < 0) return reply(res, 400, { error: 'Invalid page.' });
           const resources = {
-            listings: '/rest/v1/listings?select=id,title,college,hidden&order=created_at.desc,id&limit=25',
+            listings: '/rest/v1/listings?select=id,title,description,college,category,price_paise,hidden,reserved,sold,removed_at&order=created_at.desc,id&limit=25',
             reports: '/rest/v1/listing_reports?select=listing_id,reason,created_at,listings(title,hidden)&reviewed_at=is.null&order=created_at.desc,id&limit=25',
             profiles: '/rest/v1/stu_profiles?select=display_name,college,phone&order=display_name,user_id&limit=25',
           };
@@ -472,6 +472,40 @@ createServer(async (req, res) => {
             return [name, await result.json()];
           }));
           return reply(res, 200, Object.fromEntries(entries));
+        }
+        if (method === 'POST' && path === '/api/cloud-auth/admin/listing') {
+          const input = await readJson(req, 4096);
+          if (!isOrderId(input?.id) || !['edit', 'remove'].includes(input?.action)) {
+            return reply(res, 400, { error: 'Choose a valid listing action.' });
+          }
+          let changes = null;
+          if (input.action === 'edit') {
+            const fields = [
+              ['title', 80], ['description', 1000], ['college', 100],
+            ];
+            changes = {};
+            for (const [field, max] of fields) {
+              const value = typeof input[field] === 'string' ? input[field].trim() : '';
+              if (!value || value.length > max) return reply(res, 400, { error: 'Check the ' + field + ' field.' });
+              changes[field] = value;
+            }
+            if (!['Electronics', 'Stationery', 'Clothes', 'Books', 'Other'].includes(input.category)
+              || !Number.isSafeInteger(input.pricePaise) || input.pricePaise < 0 || input.pricePaise > 1000000000) {
+              return reply(res, 400, { error: 'Choose a valid category and price.' });
+            }
+            changes.category = input.category;
+            changes.price_paise = input.pricePaise;
+          }
+          const result = await fetch(new URL('/rest/v1/rpc/manage_stu_listing', supabaseUrl), {
+            method: 'POST', headers, signal: AbortSignal.timeout(10000),
+            body: JSON.stringify({ listing_uuid: input.id, actor: account.id, operation: input.action, changes }),
+          });
+          if (result.status === 404) return reply(res, 503, { error: 'Apply the admin listing migration first.' });
+          if (result.status === 400 || result.status === 409) {
+            return reply(res, 409, { error: 'The listing is unavailable or its price is locked by a reservation or sale.' });
+          }
+          if (!result.ok) return reply(res, 502, { error: 'Could not update the listing.' });
+          return reply(res, 200, {});
         }
         if (method === 'POST' && path.endsWith('/moderate')) {
           const input = await readJson(req, 4096);

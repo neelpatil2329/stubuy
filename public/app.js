@@ -27,6 +27,8 @@ const initialView = new URLSearchParams(location.search).get('view');
 let view = { name: ['orders', 'admin'].includes(initialView) ? initialView : 'browse' };
 let adminDashboard;
 let adminOffset = 0;
+let adminTab = 'listings';
+let editingListing;
 let category = '';
 let pending;
 let photoIndex = 0;
@@ -462,33 +464,108 @@ function renderAdmin(page) {
     });
   }
 
-  page.append(node('h2', 'Open reports'));
-  if (!adminDashboard.reports.length) page.append(node('p', 'No open reports on this page.'));
-  for (const report of adminDashboard.reports) {
-    const row = node('div', undefined, 'row');
-    const details = node('div');
-    details.append(node('strong', report.listings.title), node('p', report.reason));
-    row.append(details, moderationButton(report.listing_id, report.listings.hidden));
-    page.append(row);
+  const tabs = node('nav', undefined, 'actions');
+  tabs.setAttribute('aria-label', 'Admin sections');
+  for (const [key, label] of [['listings', 'Listings'], ['profiles', 'Users'], ['reports', 'Reports']]) {
+    const tab = button(label, async () => {
+      adminTab = key;
+      editingListing = undefined;
+      if (adminOffset) await refreshAdminDashboard(0);
+      else render();
+    }, adminTab === key ? 'primary' : undefined);
+    tab.setAttribute('aria-current', adminTab === key ? 'page' : 'false');
+    tabs.append(tab);
+  }
+  page.append(tabs);
+
+  async function saveListing(item, action, values = {}) {
+    await api('cloud-auth/admin/listing', { id: item.id, action, ...values });
+    editingListing = undefined;
+    cloudListings = await api('cloud-listings');
+    await refreshAdminDashboard();
+    notice(action === 'remove' ? 'Listing removed from the marketplace.' : 'Listing updated.');
   }
 
-  page.append(node('h2', 'Listings'));
-  for (const item of adminDashboard.listings) {
-    const row = node('div', undefined, 'row');
-    row.append(node('span', item.title + ' · ' + item.college + (item.hidden ? ' · Hidden' : '')),
-      moderationButton(item.id, item.hidden));
-    page.append(row);
+  function listingEditor(item) {
+    const form = node('form', undefined, 'stack');
+    for (const [label, key, tag, max] of [['Title', 'title', 'input', 80],
+      ['Description', 'description', 'textarea', 1000], ['College', 'college', 'input', 100]]) {
+      const input = node(tag);
+      input.value = item[key];
+      input.maxLength = max;
+      field(form, label, input, key);
+    }
+    const category = node('select');
+    options(category, categories, 'Choose a category');
+    category.value = item.category;
+    field(form, 'Category', category, 'category');
+    const price = node('input');
+    Object.assign(price, { type: 'number', min: '0', max: '10000000', step: '0.01', value: item.price_paise / 100,
+      readOnly: item.reserved || item.sold });
+    field(form, 'Price in rupees', price, 'price');
+    const submit = node('button', 'Save listing changes', 'primary');
+    form.append(submit, button('Cancel edit', () => { editingListing = undefined; render(); }));
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      if (submit.disabled) return;
+      const values = Object.fromEntries(new FormData(form));
+      submit.disabled = true;
+      run(async () => {
+        try {
+          await saveListing(item, 'edit', { title: values.title, description: values.description,
+            college: values.college, category: values.category, pricePaise: Math.round(Number(values.price) * 100) });
+        } finally { submit.disabled = false; }
+      });
+    });
+    return form;
   }
 
-  page.append(node('h2', 'Private phone numbers'));
-  for (const item of adminDashboard.profiles) {
-    const row = node('div', undefined, 'row');
-    row.append(node('span', item.display_name + ' · ' + item.college), node('span', item.phone));
-    page.append(row);
+  if (adminTab === 'reports') {
+    page.append(node('h2', 'Open reports'));
+    if (!adminDashboard.reports.length) page.append(node('p', 'No open reports on this page.'));
+    for (const report of adminDashboard.reports) {
+      const row = node('div', undefined, 'row');
+      const details = node('div');
+      details.append(node('strong', report.listings.title), node('p', report.reason));
+      row.append(details, moderationButton(report.listing_id, report.listings.hidden));
+      page.append(row);
+    }
+  } else if (adminTab === 'profiles') {
+    page.append(node('h2', 'Private phone numbers'));
+    for (const item of adminDashboard.profiles) {
+      const row = node('div', undefined, 'row');
+      row.append(node('span', item.display_name + ' · ' + item.college), node('span', item.phone));
+      page.append(row);
+    }
+  } else {
+    page.append(node('h2', 'All listings'));
+    if (!adminDashboard.listings.length) page.append(node('p', 'No listings on this page.'));
+    for (const item of adminDashboard.listings) {
+      const row = node('div', undefined, 'row');
+      const details = node('div');
+      details.append(node('strong', item.title), node('p', item.college + ' · ' + item.category + ' · ' + money.format(item.price_paise / 100)));
+      row.append(details);
+      const actions = node('div', undefined, 'actions');
+      if (item.removed_at) {
+        actions.append(node('span', 'Removed'));
+      } else {
+        actions.append(button('Edit listing', () => { editingListing = item.id; render(); }),
+          moderationButton(item.id, item.hidden),
+          button('Remove listing', async () => {
+            if (window.confirm('Remove this listing from the marketplace? Existing orders and messages will be kept.')) {
+              await saveListing(item, 'remove');
+            }
+          }));
+      }
+      row.append(actions);
+      page.append(row);
+      if (editingListing === item.id && !item.removed_at) page.append(listingEditor(item));
+    }
   }
+
   const paging = node('div', undefined, 'actions');
   if (adminOffset) paging.append(button('Previous page', () => refreshAdminDashboard(adminOffset - 25)));
-  if (Object.values(adminDashboard).some(rows => rows.length === 25)) {
+  if (adminDashboard[adminTab].length === 25) {
     paging.append(button('Next page', () => refreshAdminDashboard(adminOffset + 25)));
   }
   page.append(paging);
@@ -792,6 +869,8 @@ async function signOut() {
 
   adminDashboard = undefined;
   adminOffset = 0;
+  adminTab = 'listings';
+  editingListing = undefined;
   registration = undefined;
   afterRegistration = undefined;
   activity = { chats: [], orders: [], alerts: [] };
