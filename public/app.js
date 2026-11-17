@@ -1,5 +1,8 @@
 const get = id => document.getElementById(id);
 import { categories, colleges } from './marketplace-options.js';
+
+const mainCategories = ['Electronics', 'Books', 'Stationery', 'Clothes', 'Sports Equipment'];
+const moreCategories = categories.filter(category => !mainCategories.includes(category));
 const storageKey = 'retrade.preview.v1';
 const money = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
 const samples = [
@@ -900,10 +903,18 @@ function render() {
     if (current) tab.setAttribute('aria-current', 'true');
     return tab;
   };
+  const categoryButton = value => menuButton(value || 'All products',
+    view.name === 'browse' && category === value, () => { category = value; go('browse'); });
+  const categoryDisclosure = node('details', undefined, 'category-disclosure');
+  categoryDisclosure.open = Boolean(tabs.querySelector('.category-disclosure')?.open)
+    || (view.name === 'browse' && moreCategories.includes(category));
+  const nestedCategories = node('div', undefined, 'nested-categories');
+  nestedCategories.append(...moreCategories.map(categoryButton));
+  categoryDisclosure.append(node('summary', 'More categories'), nestedCategories);
   tabs.replaceChildren(
     node('h3', 'Categories'),
-    ...['', ...categories].map(value => menuButton(value || 'All products',
-      view.name === 'browse' && category === value, () => { category = value; go('browse'); })),
+    ...['', ...mainCategories].map(categoryButton),
+    categoryDisclosure,
     node('h3', 'Your marketplace'),
     ...[['cart', 'Cart'], ['inbox', 'Inbox'], ['orders', 'Orders'], ['posted', 'My listings'], ['post', 'Post a listing']]
       .map(([name, label]) => menuButton(label + (unreadLabel(name)), view.name === name, () => go(name))),
