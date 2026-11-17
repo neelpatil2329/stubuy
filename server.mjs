@@ -459,13 +459,24 @@ createServer(async (req, res) => {
         if (method === 'GET' && path.endsWith('/dashboard')) {
           const offset = Number(url.searchParams.get('offset') ?? '0');
           if (!Number.isSafeInteger(offset) || offset < 0) return reply(res, 400, { error: 'Invalid page.' });
+          const search = (url.searchParams.get('q') ?? '').trim();
+          if (search.length > 100 || search.includes('\0')) {
+            return reply(res, 400, { error: 'Enter a search of up to 100 characters.' });
+          }
           const resources = {
             listings: '/rest/v1/listings?select=id,title,description,college,category,price_paise,hidden,reserved,sold,removed_at&order=created_at.desc,id&limit=25',
             reports: '/rest/v1/listing_reports?select=listing_id,reason,created_at,listings(title,hidden)&reviewed_at=is.null&order=created_at.desc,id&limit=25',
             profiles: '/rest/v1/stu_profiles?select=display_name,college,phone&order=display_name,user_id&limit=25',
           };
           const entries = await Promise.all(Object.entries(resources).map(async ([name, target]) => {
-            const result = await fetch(new URL(target + '&offset=' + offset, supabaseUrl), {
+            const resource = new URL(target + '&offset=' + offset, supabaseUrl);
+            if (name === 'listings' && search) {
+              const literal = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+              const quoted = '"' + literal.replace(/["\\]/g, '\\$&') + '"';
+              const filters = ['title', 'description', 'college', 'category'].map(field => field + '.imatch.' + quoted);
+              resource.searchParams.set('or', '(' + filters.join(',') + ')');
+            }
+            const result = await fetch(resource, {
               headers, signal: AbortSignal.timeout(10000),
             });
             if (!result.ok) throw new Error('Admin data could not be loaded.');

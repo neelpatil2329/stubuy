@@ -28,6 +28,8 @@ let view = { name: ['orders', 'admin'].includes(initialView) ? initialView : 'br
 let adminDashboard;
 let adminOffset = 0;
 let adminTab = 'listings';
+let adminSearch = '';
+let adminRequest = 0;
 let editingListing;
 let category = '';
 let pending;
@@ -61,6 +63,10 @@ async function run(action) {
   try { await action(); } catch (error) { notice(error.message || 'Something went wrong.'); }
 }
 function go(name, details = {}) {
+  if (view.name === 'admin' && name !== 'admin') {
+    adminRequest++;
+    editingListing = undefined;
+  }
   view = { name, ...details };
   notice();
   render();
@@ -412,19 +418,33 @@ function postListing(page) {
   });
   page.append(form);
 }
-async function refreshAdminDashboard(offset = adminOffset) {
+async function refreshAdminDashboard(offset = adminOffset, search = adminSearch, tab = adminTab) {
   const account = activeUser();
+  const request = ++adminRequest;
+  const isCurrent = () => request === adminRequest && activeUser() === account && view.name === 'admin';
   try {
-    const dashboard = await api('cloud-auth/admin/dashboard?offset=' + offset);
-    if (activeUser() !== account || view.name !== 'admin') return;
+    const params = new URLSearchParams({ offset, q: search });
+    const dashboard = await api('cloud-auth/admin/dashboard?' + params);
+    if (!isCurrent()) return;
     adminDashboard = dashboard;
     adminOffset = offset;
+    adminSearch = search;
+    adminTab = tab;
   } catch (error) {
-    adminDashboard = undefined;
-    if (view.name === 'admin') render();
+    if (!isCurrent()) return;
+    if ([401, 403, 423].includes(error.status)) {
+      adminDashboard = undefined;
+      render();
+    }
     throw error;
   }
   render();
+}
+
+async function openAdminTab(tab) {
+  if (view.name !== 'admin') go('admin');
+  editingListing = undefined;
+  await refreshAdminDashboard(0, adminSearch, tab);
 }
 
 function renderAdmin(page) {
@@ -466,13 +486,8 @@ function renderAdmin(page) {
 
   const tabs = node('nav', undefined, 'actions');
   tabs.setAttribute('aria-label', 'Admin sections');
-  for (const [key, label] of [['listings', 'Listings'], ['profiles', 'Users'], ['reports', 'Reports']]) {
-    const tab = button(label, async () => {
-      adminTab = key;
-      editingListing = undefined;
-      if (adminOffset) await refreshAdminDashboard(0);
-      else render();
-    }, adminTab === key ? 'primary' : undefined);
+  for (const [key, label] of [['listings', 'All listings'], ['profiles', 'Users'], ['reports', 'Reports']]) {
+    const tab = button(label, () => openAdminTab(key), adminTab === key ? 'primary' : undefined);
     tab.setAttribute('aria-current', adminTab === key ? 'page' : 'false');
     tabs.append(tab);
   }
@@ -538,8 +553,24 @@ function renderAdmin(page) {
       page.append(row);
     }
   } else {
-    page.append(node('h2', 'All listings'));
-    if (!adminDashboard.listings.length) page.append(node('p', 'No listings on this page.'));
+    const searchForm = node('form', undefined, 'actions');
+    const searchInput = node('input');
+    Object.assign(searchInput, { type: 'search', maxLength: 100, value: adminSearch,
+      placeholder: 'Search by title, description, college or category' });
+    searchInput.setAttribute('aria-label', 'Search all listings');
+    searchForm.append(searchInput, node('button', 'Search'),
+      button('Close listings', () => openAdminTab('profiles')));
+    if (adminSearch) searchForm.append(button('Clear search', () => {
+      editingListing = undefined;
+      return refreshAdminDashboard(0, '');
+    }));
+    searchForm.addEventListener('submit', event => {
+      event.preventDefault();
+      editingListing = undefined;
+      run(() => refreshAdminDashboard(0, searchInput.value.trim()));
+    });
+    page.append(searchForm);
+    if (!adminDashboard.listings.length) page.append(node('p', adminSearch ? 'No matching listings.' : 'No listings on this page.'));
     for (const item of adminDashboard.listings) {
       const row = node('div', undefined, 'row');
       const details = node('div');
@@ -814,9 +845,9 @@ function render() {
   renderAlerts();
   const tabs = get('tabs');
   const menuButton = (label, current, action) => {
-    const tab = button(label, () => {
+    const tab = button(label, async () => {
       get('menu').close();
-      action();
+      await action();
       if (view.name === 'browse') get('category-title').scrollIntoView({ block: 'start' });
     });
     if (current) tab.setAttribute('aria-current', 'true');
@@ -830,6 +861,10 @@ function render() {
     ...[['cart', 'Cart'], ['inbox', 'Inbox'], ['orders', 'Orders'], ['posted', 'My listings'], ['post', 'Post a listing']]
       .map(([name, label]) => menuButton(label + (unreadLabel(name)), view.name === name, () => go(name))),
   );
+  if (adminDashboard && activeUser()) {
+    tabs.append(menuButton('Admin · All listings', view.name === 'admin' && adminTab === 'listings',
+      () => openAdminTab('listings')));
+  }
   const page = get('page');
   page.replaceChildren();
   page.hidden = view.name === 'browse';
@@ -870,6 +905,7 @@ async function signOut() {
   adminDashboard = undefined;
   adminOffset = 0;
   adminTab = 'listings';
+  adminSearch = '';
   editingListing = undefined;
   registration = undefined;
   afterRegistration = undefined;
@@ -931,7 +967,7 @@ async function api(path, data) {
     body: JSON.stringify(data),
   });
   const result = await response.json();
-  if (!response.ok) throw new Error(result.error || 'The request failed.');
+  if (!response.ok) throw Object.assign(new Error(result.error || 'The request failed.'), { status: response.status });
   return result;
 }
 
