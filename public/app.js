@@ -249,7 +249,7 @@ function checkout(page, ids) {
   const methods = node('fieldset', undefined, 'stack payment-methods');
   if (cloud.length && total > 0) {
     methods.append(node('legend', 'Payment options'));
-    const choices = [['cod', 'Cash on delivery (COD)']];
+    const choices = [['cod', 'Cash on delivery (COD) (pay directly to the owner when you are collecting the item)']];
     if (!production) choices.unshift(['razorpay', 'UPI / online payment via Razorpay']);
     for (const [value, label] of choices) {
       const choice = node('input');
