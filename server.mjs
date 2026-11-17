@@ -1,7 +1,7 @@
 import { verifyRazorpaySignature, reconcileRazorpayEvent } from './razorpay-webhooks.mjs';
 import { cancelTestPayment, getTestPayment, getTestRefund, testPaymentsConfigured } from './test-payments.mjs';
 import { normalizePhone, sendRegistrationCode, checkRegistrationCode, clearRegistrationCode } from './registration-sms.mjs';
-import { startOrderEmails } from './order-emails.mjs';
+import { orderEmailHealthy, startOrderEmails } from './order-emails.mjs';
 import { createServer } from 'node:http';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
@@ -242,6 +242,13 @@ createServer(async (req, res) => {
     const method = req.method;
     if (method === 'GET' && path === '/healthz') {
       return reply(res, 200, { ok: true, testPayoutSimulation: testPayoutSimulationEnabled(), orderEmail: orderEmailStatus });
+    }
+    if (method === 'GET' && path === '/healthz/order-email') {
+      const ok = orderEmailHealthy(orderEmailStatus);
+      return reply(res, ok ? 200 : 503, {
+        ok, configured: Boolean(orderEmailStatus?.configured),
+        queueReachable: Boolean(orderEmailStatus?.queueReachable), overdue: Boolean(orderEmailStatus?.overdue),
+      });
     }
     if (method === 'POST' && path === '/api/webhooks/razorpay') {
       const secret = process.env.RAZORPAY_WEBHOOK_SECRET;

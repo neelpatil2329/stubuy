@@ -4,9 +4,16 @@ const subjects = {
   receipt_confirmed: 'Your StuBuy receipt is confirmed',
 };
 
+const emailDelayMs = 15 * 60 * 1000;
+const maxCheckAgeMs = 3 * 60 * 1000;
+
+export function orderEmailHealthy(status, now = Date.now()) {
+  return Boolean(status?.configured && status.queueReachable && !status.overdue
+    && status.checkedAt && now - status.checkedAt <= maxCheckAgeMs);
+}
 export function startOrderEmails(supabaseUrl) {
   const { SUPABASE_SERVICE_ROLE_KEY: databaseKey, BREVO_API_KEY: apiKey, STUBUY_SENDER_EMAIL: sender } = process.env;
-  const status = { configured: Boolean(supabaseUrl && databaseKey && apiKey && sender), queueReachable: false };
+  const status = { configured: Boolean(supabaseUrl && databaseKey && apiKey && sender), queueReachable: false, overdue: false, checkedAt: null };
   if (!status.configured) return status;
 
   async function queue(query, changes) {
@@ -30,9 +37,12 @@ export function startOrderEmails(supabaseUrl) {
     try {
       const due = new Date().toISOString();
       const ready = { sent_at: 'is.null', next_attempt_at: 'lte.' + due };
-      status.queueReachable = false;
       const rows = await queue({ ...ready, select: 'order_id,recipient_email,event', order: 'next_attempt_at.asc', limit: '10' });
+      const old = await queue({ sent_at: 'is.null', select: 'created_at', limit: '1',
+        created_at: 'lte.' + new Date(Date.now() - emailDelayMs).toISOString() });
       status.queueReachable = true;
+      status.overdue = old.length > 0;
+      status.checkedAt = Date.now();
       for (const { order_id, recipient_email, event } of rows) {
         const key = { order_id: 'eq.' + order_id, event: 'eq.' + event };
         const lease = new Date(Date.now() + 300000).toISOString();
@@ -59,6 +69,7 @@ export function startOrderEmails(supabaseUrl) {
         await queue({ ...key, next_attempt_at: 'eq.' + lease }, { sent_at: new Date().toISOString() });
       }
     } catch (error) {
+      if (status.checkedAt === null || error.message.startsWith('Receipt queue HTTP')) status.queueReachable = false;
       console.error('Order email worker:', error.message);
     } finally {
       running = false;
