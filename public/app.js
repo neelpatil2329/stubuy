@@ -42,7 +42,7 @@ let view = { name: ['orders', 'admin'].includes(initialView) ? initialView : 'br
 let adminDashboard;
 let adminOffset = 0;
 let adminTab = 'listings';
-let adminSearch = '';
+let adminSearches = {};
 let adminRequest = 0;
 let editingListing;
 let category = '';
@@ -665,17 +665,19 @@ function postListing(page) {
   });
   page.append(form);
 }
-async function refreshAdminDashboard(offset = adminOffset, search = adminSearch, tab = adminTab) {
+async function refreshAdminDashboard(offset = adminOffset, search = adminSearches[adminTab] ?? '', tab = adminTab) {
   const account = activeUser();
   const request = ++adminRequest;
   const isCurrent = () => request === adminRequest && activeUser() === account && view.name === 'admin';
   try {
-    const params = new URLSearchParams({ offset, q: search });
+    const params = new URLSearchParams({ offset });
+    if (search && tab === 'profiles') params.set('userQuery', search);
+    if (search && tab === 'listings') params.set('q', search);
     const dashboard = await api('cloud-auth/admin/dashboard?' + params);
     if (!isCurrent()) return;
     adminDashboard = dashboard;
     adminOffset = offset;
-    adminSearch = search;
+    adminSearches[tab] = search;
     adminTab = tab;
   } catch (error) {
     if (!isCurrent()) return;
@@ -691,7 +693,7 @@ async function refreshAdminDashboard(offset = adminOffset, search = adminSearch,
 async function openAdminTab(tab) {
   if (view.name !== 'admin') go('admin');
   editingListing = undefined;
-  await refreshAdminDashboard(0, adminSearch, tab);
+  await refreshAdminDashboard(0, adminSearches[tab] ?? '', tab);
 }
 
 function renderAdmin(page) {
@@ -782,6 +784,25 @@ function renderAdmin(page) {
     return form;
   }
 
+  const adminSearch = adminSearches[adminTab] ?? '';
+  function searchControls(placeholder, label) {
+    const form = node('form', undefined, 'actions');
+    const input = node('input');
+    Object.assign(input, { type: 'search', maxLength: 100, value: adminSearch, placeholder });
+    input.setAttribute('aria-label', label);
+    form.append(input, node('button', 'Search'));
+    if (adminSearch) form.append(button('Clear search', () => {
+      editingListing = undefined;
+      return refreshAdminDashboard(0, '');
+    }));
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      editingListing = undefined;
+      run(() => refreshAdminDashboard(0, input.value.trim()));
+    });
+    return form;
+  }
+
   if (adminTab === 'reports') {
     page.append(node('h2', 'Open reports'));
     if (!adminDashboard.reports.length) page.append(node('p', 'No open reports on this page.'));
@@ -793,29 +814,16 @@ function renderAdmin(page) {
       page.append(row);
     }
   } else if (adminTab === 'profiles') {
-    page.append(node('h2', 'Private phone numbers'));
+    page.append(node('h2', 'Users'), searchControls('Search by name or phone number', 'Search users by name or phone number'));
+    if (!adminDashboard.profiles.length) page.append(node('p', adminSearch ? 'No matching users.' : 'No users on this page.'));
     for (const item of adminDashboard.profiles) {
       const row = node('div', undefined, 'row');
       row.append(node('span', item.display_name + ' · ' + item.college), node('span', item.phone));
       page.append(row);
     }
   } else {
-    const searchForm = node('form', undefined, 'actions');
-    const searchInput = node('input');
-    Object.assign(searchInput, { type: 'search', maxLength: 100, value: adminSearch,
-      placeholder: 'Search by title, description, college or category' });
-    searchInput.setAttribute('aria-label', 'Search all listings');
-    searchForm.append(searchInput, node('button', 'Search'),
-      button('Close listings', () => openAdminTab('profiles')));
-    if (adminSearch) searchForm.append(button('Clear search', () => {
-      editingListing = undefined;
-      return refreshAdminDashboard(0, '');
-    }));
-    searchForm.addEventListener('submit', event => {
-      event.preventDefault();
-      editingListing = undefined;
-      run(() => refreshAdminDashboard(0, searchInput.value.trim()));
-    });
+    const searchForm = searchControls('Search by title, description, college or category', 'Search all listings');
+    searchForm.append(button('Close listings', () => openAdminTab('profiles')));
     page.append(searchForm);
     if (!adminDashboard.listings.length) page.append(node('p', adminSearch ? 'No matching listings.' : 'No listings on this page.'));
     for (const item of adminDashboard.listings) {
@@ -1266,7 +1274,7 @@ async function signOut() {
   adminDashboard = undefined;
   adminOffset = 0;
   adminTab = 'listings';
-  adminSearch = '';
+  adminSearches = {};
   editingListing = undefined;
   registration = undefined;
   accountEmail = undefined;

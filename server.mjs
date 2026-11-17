@@ -506,7 +506,8 @@ createServer(async (req, res) => {
           const offset = Number(url.searchParams.get('offset') ?? '0');
           if (!Number.isSafeInteger(offset) || offset < 0) return reply(res, 400, { error: 'Invalid page.' });
           const search = (url.searchParams.get('q') ?? '').trim();
-          if (search.length > 100 || search.includes('\0')) {
+          const userQuery = (url.searchParams.get('userQuery') ?? '').trim();
+          if ([search, userQuery].some(value => value.length > 100 || value.includes('\0'))) {
             return reply(res, 400, { error: 'Enter a search of up to 100 characters.' });
           }
           const resources = {
@@ -516,10 +517,16 @@ createServer(async (req, res) => {
           };
           const entries = await Promise.all(Object.entries(resources).map(async ([name, target]) => {
             const resource = new URL(target + '&offset=' + offset, supabaseUrl);
-            if (name === 'listings' && search) {
-              const literal = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            const query = name === 'profiles' ? userQuery : name === 'listings' ? search : '';
+            if (query) {
+              const literal = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
               const quoted = '"' + literal.replace(/["\\]/g, '\\$&') + '"';
-              const filters = ['title', 'description', 'college', 'category'].map(field => field + '.imatch.' + quoted);
+              const fields = name === 'profiles' ? ['display_name'] : ['title', 'description', 'college', 'category'];
+              const filters = fields.map(field => field + '.imatch.' + quoted);
+              const phoneDigits = query.replace(/\D/g, '');
+              if (name === 'profiles' && phoneDigits && /^\+?[\d\s()-]+$/.test(query)) {
+                filters.push('phone.like.*' + phoneDigits + '*');
+              }
               resource.searchParams.set('or', '(' + filters.join(',') + ')');
             }
             const result = await fetch(resource, {
