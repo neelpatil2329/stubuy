@@ -213,6 +213,8 @@ const files = {
   '/marketplace-options.js': ['marketplace-options.js', 'text/javascript; charset=utf-8'],
   '/campus-doodles.png': ['campus-doodles.png', 'image/png'],
   '/style.css': ['style.css', 'text/css; charset=utf-8'],
+  '/dm-sans-latin.woff2': ['dm-sans-latin.woff2', 'font/woff2'],
+  '/dm-sans-latin-ext.woff2': ['dm-sans-latin-ext.woff2', 'font/woff2'],
 };
 
 function reply(res, status, body, headers = {}) {

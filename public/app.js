@@ -320,7 +320,10 @@ function inbox(page) {
   page.append(node('h1', 'Inbox'));
   if (!activeUser()) return protectedPage(page, 'Sign in to see your conversations.', () => go('inbox'));
   const chats = [...activity.chats, ...data.chats.filter(chat => [chat.buyer, chat.seller].includes(activeUser()))];
-  if (!chats.length) { page.append(node('p', 'No conversations yet. Open a listing to message its seller.')); return; }
+  if (!chats.length) {
+    page.append(node('p', 'No conversations yet. Open a listing to message its seller.', 'workspace-empty'));
+    return;
+  }
   const people = new Map();
   for (const chat of chats) {
     const peer = activity.participants?.[chat.id];
@@ -372,15 +375,23 @@ function inbox(page) {
   }
   const chat = selected.chats.find(item => item.id === view.id);
   const name = nameFor(selected);
-  page.append(button('Back to inbox', () => go('inbox')), node('h2', name));
+  const back = button('‹ Back to inbox', () => go('inbox'), 'chat-back');
+  const panel = node('section', undefined, 'chat-panel');
+  panel.dataset.thread = chat.id;
+  const heading = node('div', undefined, 'chat-heading');
+  const avatar = node('span', Array.from(name)[0].toUpperCase(), 'chat-avatar');
+  avatar.setAttribute('aria-hidden', 'true');
+  heading.append(avatar, node('h2', name));
   const messages = node('div', undefined, 'messages');
+  messages.setAttribute('aria-label', 'Conversation messages');
+  if (!selected.messages.length) messages.append(node('p', 'Send a message to start the conversation.', 'chat-empty'));
   for (const { message } of selected.messages) {
     const mine = fromMe(message);
     const bubble = node('div', undefined, 'message' + (mine ? ' message-mine' : ''));
     bubble.append(node('strong', mine ? 'You' : name), node('p', message.text));
     messages.append(bubble);
   }
-  const form = node('form', undefined, 'actions');
+  const form = node('form', undefined, 'chat-composer');
   const input = node('input');
   input.name = 'message';
   input.required = true;
@@ -407,7 +418,16 @@ function inbox(page) {
       render();
     });
   });
-  page.append(messages, form);
+  panel.append(heading, messages, form);
+  page.append(back, panel);
+}
+
+const orderDate = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' });
+
+function orderFact(details, label, value) {
+  const fact = node('div');
+  fact.append(node('dt', label), node('dd', value));
+  details.append(fact);
 }
 function field(form, label, input, name) {
   input.name = name;
@@ -909,7 +929,7 @@ function renderPage(page) {
       page.append(node('h1', 'Orders'));
       if (!activeUser()) { protectedPage(page, 'Sign in to see your orders.', () => go('orders')); break; }
       const received = view.orderTab === 'received';
-      const orderTabs = node('nav', undefined, 'actions');
+      const orderTabs = node('nav', undefined, 'order-tabs');
       orderTabs.setAttribute('aria-label', 'Order sections');
       for (const [label, orderTab] of [['My orders', 'mine'], ['Orders received', 'received']]) {
         const selected = received === (orderTab === 'received');
@@ -920,35 +940,41 @@ function renderPage(page) {
       page.append(orderTabs);
       const orders = received ? [] : data.orders.filter(order => order.buyer === activeUser());
       const matching = activity.orders.filter(item => received ? isReceivedOrder(item) : 'cloud-user-' + item.buyer === activeUser());
-      if (!orders.length && !matching.length) page.append(node('p', received ? 'You have not received any orders yet.' : 'You have not placed any orders yet.'));
+      if (!orders.length && !matching.length) page.append(node('p', received ? 'You have not received any orders yet.' : 'You have not placed any orders yet.', 'workspace-empty'));
       const needsSellerResponse = item => item.status === 'pending' && !item.acceptedAt
         && !item.receivedAt && 'cloud-user-' + item.seller === activeUser();
       const priority = item => item.id === view.id ? 2 : Number(needsSellerResponse(item));
       const displayed = matching.sort((a, b) => priority(b) - priority(a));
       for (const item of displayed) {
-        const row = node('div', undefined, 'row');
-        const details = node('div');
+        const row = node('article', undefined, 'order-card');
+        const heading = node('div', undefined, 'order-heading');
+        const summary = node('div', undefined, 'order-summary');
+        const details = node('dl', undefined, 'order-facts');
         const isSeller = (item.status ? 'cloud-user-' : 'user-') + item.seller === activeUser();
         const isBuyer = item.buyer && 'cloud-user-' + item.buyer === activeUser();
         const status = item.receivedAt ? 'Completed' : { pending: item.acceptedAt ? 'Pending delivery' : 'Pending seller confirmation', paid: item.acceptedAt ? 'Pending delivery' : 'Pending seller confirmation', cancelled: { expired: 'Expired', seller_declined: 'Declined by seller', buyer_cancelled: 'Cancelled by buyer' }[item.closeReason] ?? 'Cancelled', refunded: 'Refunded' }[item.status];
-        details.append(node('strong', (isSeller ? 'Received · ' : 'Ordered · ') + item.title));
+        summary.append(node('h2', item.title));
+        const statusColor = item.receivedAt ? 'complete' : item.status === 'cancelled' ? 'closed'
+          : item.status === 'refunded' ? 'refunded' : 'pending';
+        if (status) summary.append(node('span', status, 'order-status order-status-' + statusColor));
+        heading.append(summary, node('strong', money.format(item.price), 'order-price'));
+        row.append(heading, details);
+        if (item.id === view.id) row.classList.add('order-card-target');
         if (item.status) {
-          details.append(node('p', 'Order status · ' + status));
-          details.append(node('p', 'Buyer · ' + (isBuyer ? 'You' : item.buyerName || (item.buyer ? 'StuBuy account ' + item.buyer.slice(0, 8) : 'Unavailable'))));
-          if (item.createdAt) details.append(node('p', 'Ordered · ' + new Date(item.createdAt).toLocaleString('en-IN')));
+          orderFact(details, 'Buyer', isBuyer ? 'You' : item.buyerName || (item.buyer ? 'StuBuy account ' + item.buyer.slice(0, 8) : 'Unavailable'));
+          if (item.createdAt) orderFact(details, 'Ordered on', orderDate.format(new Date(item.createdAt)));
           const payment = { pending: 'No online payment collected', paid: 'Paid', refunded: 'Refunded', cancelled: 'No online payment collected' }[item.status];
           if (item.refundStatus === 'pending' || item.refundStatus === 'failed') {
-            details.append(node('p', item.refundStatus === 'pending' ? 'Refund · Waiting for Razorpay confirmation' : 'Refund · Failed'));
+            orderFact(details, 'Refund', item.refundStatus === 'pending' ? 'Waiting for Razorpay confirmation' : 'Failed');
           }
           if (item.paymentMethod === 'cod') {
-            details.append(node('p', 'Payment · Cash on delivery' + (item.receivedAt ? '' : ' · Due on receipt')));
+            orderFact(details, 'Payment', 'Cash on delivery' + (!item.receivedAt && item.status === 'pending' ? ' · Due on receipt' : ''));
           } else {
-            details.append(node('p', 'Payment · ' + (item.paymentStarted && item.status === 'pending' ? 'Unpaid · payment not completed' : payment)));
+            orderFact(details, 'Payment', item.paymentStarted && item.status === 'pending' ? 'Payment not completed' : payment);
           }
         }
-        row.append(details, node('strong', money.format(item.price)));
-        if (item.expiresAt) details.append(node('p', 'Seller response due · ' + new Date(item.expiresAt).toLocaleString('en-IN')));
-        const actions = node('div', undefined, 'actions');
+        if (item.expiresAt) orderFact(details, 'Seller response due', orderDate.format(new Date(item.expiresAt)));
+        const actions = node('div', undefined, 'actions order-actions');
         if (needsSellerResponse(item) || (isBuyer && item.status === 'pending' && !item.receivedAt)) {
           const label = isBuyer ? 'Cancel order' : 'Decline order';
           const close = button(label, () => requireAccount(async () => {
@@ -1011,7 +1037,7 @@ function renderPage(page) {
         }
         if (isSeller && item.payoutStatus) {
           const state = item.payoutStatus === 'simulated_settled' ? 'Simulated settlement' : 'Pending';
-          details.append(node('p', 'Test payout · ' + state + ' · ' + money.format(item.payoutAmount)));
+          orderFact(details, 'Test payout', state + ' · ' + money.format(item.payoutAmount));
           if (item.payoutStatus === 'pending' && activity.simulatePayouts) {
             const simulate = button('Simulate payout settlement', async () => {
               simulate.disabled = true;
@@ -1049,7 +1075,7 @@ function renderPage(page) {
           }), 'primary');
           actions.append(confirm);
         }
-        if (actions.childElementCount) details.append(actions);
+        if (actions.childElementCount) row.append(actions);
         page.append(row);
       }
       for (const order of orders) {
@@ -1105,11 +1131,21 @@ function render() {
       () => openAdminTab('listings')));
   }
   const page = get('page');
+  const previousChat = page.querySelector('.chat-panel');
+  const previousMessages = previousChat?.querySelector('.messages');
+  const nearEnd = previousMessages && previousMessages.scrollHeight - previousMessages.clientHeight - previousMessages.scrollTop < 35;
   page.replaceChildren();
+  page.dataset.view = view.name;
   page.hidden = view.name === 'browse';
   get('browse').hidden = !page.hidden;
   if (page.hidden) browse();
   else renderPage(page);
+  const nextChat = page.querySelector('.chat-panel');
+  if (nextChat) {
+    const messages = nextChat.querySelector('.messages');
+    messages.scrollTop = previousChat?.dataset.thread === nextChat.dataset.thread && !nearEnd
+      ? previousMessages.scrollTop : messages.scrollHeight;
+  }
 }
 
 get('menu-toggle').addEventListener('click', () => get('menu').showModal());
