@@ -2,6 +2,7 @@ import { verifyRazorpaySignature, reconcileRazorpayEvent } from './razorpay-webh
 import { cancelTestPayment, getTestPayment, getTestRefund, testPaymentsConfigured } from './test-payments.mjs';
 import { normalizePhone, sendRegistrationCode, checkRegistrationCode, clearRegistrationCode } from './registration-sms.mjs';
 import { orderEmailHealthy, startOrderEmails } from './order-emails.mjs';
+import { categories } from './public/marketplace-options.js';
 import { createServer } from 'node:http';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
@@ -203,6 +204,7 @@ function allowAuthAttempt(address) {
 const files = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
+  '/marketplace-options.js': ['marketplace-options.js', 'text/javascript; charset=utf-8'],
   '/campus-doodles.png': ['campus-doodles.png', 'image/png'],
   '/style.css': ['style.css', 'text/css; charset=utf-8'],
 };
@@ -500,7 +502,7 @@ createServer(async (req, res) => {
               if (!value || value.length > max) return reply(res, 400, { error: 'Check the ' + field + ' field.' });
               changes[field] = value;
             }
-            if (!['Electronics', 'Stationery', 'Clothes', 'Books', 'Other'].includes(input.category)
+            if (!categories.includes(input.category)
               || !Number.isSafeInteger(input.pricePaise) || input.pricePaise < 0 || input.pricePaise > 1000000000) {
               return reply(res, 400, { error: 'Choose a valid category and price.' });
             }
@@ -718,7 +720,7 @@ createServer(async (req, res) => {
         const { title, description, college, category, price, photos } = await readJson(req, 11_000_000) ?? {};
         const validText = (value, max) => typeof value === 'string' && value.trim().length > 0 && value.trim().length <= max;
         if (!validText(title, 80) || !validText(description, 1000) || !validText(college, 100)
-          || !['Electronics','Stationery','Clothes','Books','Other'].includes(category)
+          || !categories.includes(category)
           || !Number.isSafeInteger(price) || price < 0 || price > 10000000
           || !Array.isArray(photos) || photos.length < 1 || photos.length > 4) {
           return reply(res, 400, { error: 'Check the listing details and select one to four photos.' });
@@ -822,7 +824,7 @@ createServer(async (req, res) => {
         && Buffer.byteLength(image.slice(image.indexOf(',') + 1), 'base64') <= 2_000_000;
       const validText = (value, length) => typeof value === 'string' && value.trim().length > 0 && value.trim().length <= length;
       if (!validText(title, 80) || !validText(description, 1000) || !validText(college, 100)
-        || !['Electronics', 'Stationery', 'Clothes', 'Books', 'Other'].includes(category)
+        || !categories.includes(category)
         || !Number.isSafeInteger(price) || price < 0 || price > 10000000
         || !Array.isArray(images) || images.length < 1 || images.length > 4 || !images.every(validPhoto)) {
         return reply(res, 400, { error: 'Check the college, category, listing details and photos (up to 4, 2 MB each).' });

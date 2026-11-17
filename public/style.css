@@ -61,6 +61,7 @@ button[aria-pressed="true"] { background: #dceacc; border-color: #457548; }
 .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px; background: white; border: 1px solid #dbe3d6; border-radius: 10px; margin-bottom: 10px; overflow-wrap: anywhere; }
 .stack { display: grid; max-width: 500px; gap: 12px; }
 .stack label { display: grid; gap: 5px; }
+.stack label[hidden] { display: none; }
 .stack input { min-width: 0; }
 .close { float: right; }
 .muted, #notice { color: #49604b; }

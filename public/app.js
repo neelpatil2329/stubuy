@@ -1,5 +1,5 @@
 const get = id => document.getElementById(id);
-const categories = ['Electronics', 'Stationery', 'Clothes', 'Books', 'Other'];
+import { categories, colleges } from './marketplace-options.js';
 const storageKey = 'retrade.preview.v1';
 const money = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
 const samples = [
@@ -322,6 +322,54 @@ function field(form, label, input, name) {
   wrapper.append(input);
   form.append(wrapper);
 }
+function listingCollegeField(form, initialCollege) {
+  const search = node('input');
+  Object.assign(search, { type: 'search', placeholder: 'Try IIT Bombay, NIT Trichy or Pune', maxLength: 100 });
+  field(form, 'Search colleges', search, 'college-search');
+  search.required = false;
+  search.addEventListener('keydown', event => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      select.focus();
+    }
+  });
+
+  const select = node('select');
+  field(form, 'Your college', select, 'college');
+  const custom = node('input');
+  custom.maxLength = 100;
+  field(form, 'College name', custom, 'custom-college');
+  const customLabel = custom.parentElement;
+  const customValue = '__other_college__';
+  const normalize = value => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const directory = colleges.map(([name, aliases = '']) => ({
+    name, searchable: normalize(name + ' ' + aliases),
+  })).sort((a, b) => a.name.localeCompare(b.name));
+  const known = directory.find(({ name }) => normalize(name) === normalize(initialCollege));
+  custom.value = known ? '' : initialCollege;
+
+  function updateCustom() {
+    const useCustom = select.value === customValue;
+    customLabel.hidden = !useCustom;
+    custom.disabled = !useCustom;
+  }
+  function filterColleges() {
+    const terms = normalize(search.value).split(' ').filter(Boolean);
+    const matches = directory.filter(({ searchable }) => terms.every(term => searchable.includes(term)));
+    const previous = select.value;
+    options(select, matches.map(({ name }) => name), matches.length ? 'Choose a college' : 'No matching colleges');
+    select.add(new Option('My college is not listed', customValue));
+    if (previous === customValue) select.value = customValue;
+    updateCustom();
+  }
+  filterColleges();
+  select.value = known?.name ?? (initialCollege ? customValue : '');
+  updateCustom();
+  search.addEventListener('input', filterColleges);
+  select.addEventListener('change', updateCustom);
+  return () => (select.value === customValue ? custom.value : select.value).trim();
+}
+
 async function readPhoto(file) {
   if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 2_000_000) {
     throw new Error('Use JPG, PNG or WebP images up to 2 MB each.');
@@ -350,10 +398,8 @@ function postListing(page) {
   const description = node('textarea');
   description.maxLength = 1000;
   field(form, 'Description', description, 'description');
-  const campus = node('input');
-  campus.maxLength = 100;
-  campus.value = registration?.college || [...cloudListings, ...sharedListings].find(item => item.seller === activeUser())?.college || '';
-  field(form, 'Your college', campus, 'college');
+  const selectedCollege = listingCollegeField(form, registration?.college
+    || [...cloudListings, ...sharedListings].find(item => item.seller === activeUser())?.college || '');
   const kind = node('select');
   options(kind, categories, 'Choose a category');
   field(form, 'Category', kind, 'category');
@@ -399,12 +445,13 @@ function postListing(page) {
   form.addEventListener('submit', event => {
     event.preventDefault();
     run(async () => {
-      if (![title, description, campus].every(input => input.value.trim())) throw new Error('Fill in all listing details.');
+      const college = selectedCollege();
+      if (!title.value.trim() || !description.value.trim() || !college) throw new Error('Fill in all listing details.');
       if (submit.disabled) return;
       if (!selectedPhotos.length) throw new Error('Add at least one product photo.');
       const seller = activeUser();
       const listing = { id: crypto.randomUUID(), seller, title: title.value.trim(), description: description.value.trim(),
-        college: campus.value.trim(), category: kind.value, price: Number(price.value) };
+        college, category: kind.value, price: Number(price.value) };
       submit.disabled = true;
       try {
         listing.photos = await Promise.all(selectedPhotos.map(readPhoto));
