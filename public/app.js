@@ -9,7 +9,7 @@ const menuIcons = {
   Furniture: '🪑', 'Kitchen & Appliances': '🍳', 'Lab & Engineering': '🧪',
   'Art & Craft': '🎨', 'Musical Instruments': '🎸', Gaming: '🎮',
   'Bags & Accessories': '🎒', Other: '📦', Cart: '🛒', Inbox: '💬',
-  Orders: '🧾', 'My listings': '🏷️', 'Post a listing': '➕', 'Admin · All listings': '🛡️',
+  Orders: '🧾', 'My listings': '🏷️', 'Post a listing': '➕', 'Admin · All listings': '🛡️', About: 'ⓘ',
 };
 const storageKey = 'retrade.preview.v1';
 const money = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
@@ -858,6 +858,18 @@ function renderAdmin(page) {
 }
 function renderPage(page) {
   switch (view.name) {
+    case 'about': {
+      page.append(node('h1', 'About StuBuy'));
+      const card = node('div', undefined, 'workspace-empty');
+      const contact = node('p', 'For queries or emergencies, call ');
+      const phone = node('a', '8421020533');
+      phone.href = 'tel:+918421020533';
+      contact.append(phone, '.');
+      card.append(node('strong', 'Developed by Kartikey Patil'),
+        node('p', 'National Institute of Technology Calicut'), contact);
+      page.append(card);
+      break;
+    }
     case 'admin':
       renderAdmin(page);
       break;
@@ -1219,6 +1231,7 @@ function render() {
     node('h3', 'Your marketplace'),
     ...[['cart', 'Cart'], ['inbox', 'Inbox'], ['orders', 'Orders'], ['posted', 'My listings'], ['post', 'Post a listing']]
       .map(([name, label]) => menuButton(label, view.name === name, () => go(name), name)),
+    menuButton('About', view.name === 'about', () => go('about')),
   );
   if (adminDashboard && activeUser()) {
     tabs.append(menuButton('Admin · All listings', view.name === 'admin' && adminTab === 'listings',
