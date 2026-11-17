@@ -161,15 +161,25 @@ function options(select, values, emptyLabel) {
   values.forEach(value => select.add(new Option(value, value)));
   if (Array.from(select.options).some(option => option.value === previous)) select.value = previous;
 }
+function campusKey(name) {
+  return (name ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+    .replace(/^national institute of technology\b/, 'nit')
+    .replace(/^indian institute of technology\b/, 'iit');
+}
+
 function browse() {
   const query = get('search').value.toLowerCase().trim().split(/\s+/).filter(Boolean);
   const items = inventory();
-  options(get('college-filter'), [...new Set(items.map(item => item.college).filter(Boolean))].sort(), 'All colleges');
-  const campus = get('college-filter').value;
+  const collegeFilter = get('college-filter');
+  const profileCampus = activeUser() ? campusKey(registration?.college) : '';
+  collegeFilter.options[1].disabled = !profileCampus;
+  collegeFilter.title = profileCampus ? '' : 'Sign in and complete your profile to filter by your college';
+  if (!profileCampus) collegeFilter.value = 'all';
+  const campus = collegeFilter.value === 'mine' ? profileCampus : '';
   const sort = get('sort').value;
   const matches = items.filter(item => {
     const searchable = [item.title, item.description, item.category, item.college].join(' ').toLowerCase();
-    return (item.cloud || available(item.id)) && (!category || item.category === category) && (!campus || item.college === campus)
+    return (item.cloud || available(item.id)) && (!category || item.category === category) && (!campus || campusKey(item.college) === campus)
       && query.every(word => searchable.includes(word));
   });
   if (sort !== 'new') matches.sort((a, b) => sort === 'low' ? a.price - b.price : b.price - a.price);
