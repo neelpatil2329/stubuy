@@ -38,7 +38,7 @@ let activity = { chats: [], orders: [], alerts: [] };
 let activityRequest;
 
 const initialView = new URLSearchParams(location.search).get('view');
-let view = { name: ['orders', 'admin'].includes(initialView) ? initialView : 'browse' };
+let view = { name: ['orders', 'admin', 'about'].includes(initialView) ? initialView : 'browse' };
 let adminDashboard;
 let adminOffset = 0;
 let adminTab = 'listings';
@@ -867,7 +867,19 @@ function renderPage(page) {
       contact.append(phone, '.');
       card.append(node('strong', 'Developed by Kartikey Patil'),
         node('p', 'National Institute of Technology Calicut'), contact);
-      page.append(card);
+      const terms = node('section', undefined, 'workspace-empty marketplace-terms');
+      terms.append(node('h2', 'Marketplace terms'));
+      const rules = [
+        ['Item condition', 'StuBuy connects buyers and sellers. Sellers are responsible for accurately describing their items and disclosing known defects. Inspect the item before paying or confirming receipt. Raise damage, missing parts, or differences from the listing with the seller.'],
+        ['Order price and payment', 'The amount shown in your StuBuy order is the price for that order. Sellers should honour it. If a seller asks for a higher price, you can decline the handover and report the issue. For Cash on Delivery, pay the seller directly when you collect the item.'],
+        ['Off-site deals', 'Keep your order and messages on StuBuy so you have a record. Private arrangements made outside StuBuy are between the people making them. Avoid sending advance payments or sharing verification codes.'],
+        ['Reporting problems', 'Use Report listing for misleading, prohibited, or suspicious listings. For an order dispute or safety concern, contact StuBuy using the number above and share the relevant order or listing details. Arrange pickups in a public place.'],
+        ['Responsibility and your rights', 'To the extent permitted by law, StuBuy and its developer are not responsible for damage to items sold by users, losses from private off-site deals, or a seller requesting a different price. Your rights and remedies under applicable law still apply, as do any legal duties of StuBuy and its developer.'],
+      ];
+      for (const [heading, content] of rules) {
+        terms.append(node('h3', heading), node('p', content));
+      }
+      page.append(card, terms);
       break;
     }
     case 'admin':

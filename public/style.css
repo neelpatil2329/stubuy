@@ -91,6 +91,10 @@ button[aria-pressed="true"] { background: #dceacc; border-color: #457548; }
 .muted, #notice { color: #49604b; }
 #auth-error { color: #9f251f; }
 .workspace-empty { max-width: 760px; padding: 22px; border: 1px solid #dbe3d6; border-radius: 16px; background: #fffefa; color: #49604b; }
+.marketplace-terms { margin-top: 16px; }
+.marketplace-terms h2, .marketplace-terms h3 { color: #1a291e; margin: 0 0 6px; }
+.marketplace-terms h3 { margin-top: 18px; }
+.marketplace-terms p { margin: 0; }
 .order-tabs { display: inline-flex; flex-wrap: wrap; justify-content: flex-start; min-height: 0; gap: 4px; margin: 0 0 20px; padding: 4px; background: #f8faf4; border: 1px solid #cbd8c6; border-radius: 13px; }
 .order-tabs button { border-color: transparent; }
 .order-tabs button:not(.primary) { background: transparent; }
