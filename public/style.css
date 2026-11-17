@@ -82,6 +82,11 @@ button[aria-pressed="true"] { background: #dceacc; border-color: #457548; }
 .stack label { display: grid; gap: 5px; }
 .stack label[hidden] { display: none; }
 .stack input { min-width: 0; }
+.college-picker { position: relative; display: grid; gap: 5px; }
+.college-options { position: absolute; z-index: 3; top: calc(100% + 4px); inset-inline: 0; max-height: 240px; overflow-y: auto; overscroll-behavior: contain; padding: 4px; background: #fffefa; border: 1px solid #cbd8c6; border-radius: 10px; box-shadow: 0 8px 24px #203b2424; }
+.college-option { padding: 8px 10px; border-radius: 6px; cursor: pointer; overflow-wrap: anywhere; }
+.college-option:hover, .college-option-active { background: #e4efd9; }
+.college-option[aria-selected="true"] { font-weight: 750; }
 .close { float: right; }
 .muted, #notice { color: #49604b; }
 #auth-error { color: #9f251f; }

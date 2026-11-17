@@ -442,50 +442,103 @@ function field(form, label, input, name) {
 }
 function listingCollegeField(form, initialCollege) {
   const search = node('input');
-  Object.assign(search, { type: 'search', placeholder: 'Try IIT Bombay, NIT Trichy or Pune', maxLength: 100 });
-  field(form, 'Search colleges', search, 'college-search');
-  search.required = false;
-  search.addEventListener('keydown', event => {
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      select.focus();
-    }
-  });
+  Object.assign(search, { type: 'text', placeholder: 'Search or choose a college', maxLength: 100,
+    autocomplete: 'off', id: 'listing-college', name: 'college', required: true });
+  const picker = node('div', undefined, 'college-picker');
+  const label = node('label', 'Your college');
+  label.htmlFor = search.id;
+  const menu = node('div', undefined, 'college-options');
+  menu.id = 'listing-college-options';
+  menu.hidden = true;
+  menu.setAttribute('role', 'listbox');
+  menu.setAttribute('aria-label', 'College options');
+  search.setAttribute('role', 'combobox');
+  search.setAttribute('aria-autocomplete', 'list');
+  search.setAttribute('aria-controls', menu.id);
+  search.setAttribute('aria-expanded', 'false');
+  picker.append(label, search, menu);
+  form.append(picker);
 
-  const select = node('select');
-  field(form, 'Your college', select, 'college');
-  const custom = node('input');
-  custom.maxLength = 100;
-  field(form, 'College name', custom, 'custom-college');
-  const customLabel = custom.parentElement;
-  const customValue = '__other_college__';
   const normalize = value => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   const directory = colleges.map(([name, aliases = '']) => ({
     name, searchable: normalize(name + ' ' + aliases),
   })).sort((a, b) => a.name.localeCompare(b.name));
   const known = directory.find(({ name }) => normalize(name) === normalize(initialCollege));
-  custom.value = known ? '' : initialCollege;
+  let selected = known?.name ?? initialCollege;
+  let active = -1;
+  search.value = selected;
 
-  function updateCustom() {
-    const useCustom = select.value === customValue;
-    customLabel.hidden = !useCustom;
-    custom.disabled = !useCustom;
+  function closeOptions() {
+    menu.hidden = true;
+    search.setAttribute('aria-expanded', 'false');
+    search.removeAttribute('aria-activedescendant');
+    active = -1;
   }
-  function filterColleges() {
-    const terms = normalize(search.value).split(' ').filter(Boolean);
-    const matches = directory.filter(({ searchable }) => terms.every(term => searchable.includes(term)));
-    const previous = select.value;
-    options(select, matches.map(({ name }) => name), matches.length ? 'Choose a college' : 'No matching colleges');
-    select.add(new Option('My college is not listed', customValue));
-    if (previous === customValue) select.value = customValue;
-    updateCustom();
+  function choose(value) {
+    selected = search.value = value;
+    search.setCustomValidity('');
+    closeOptions();
   }
-  filterColleges();
-  select.value = known?.name ?? (initialCollege ? customValue : '');
-  updateCustom();
-  search.addEventListener('input', filterColleges);
-  select.addEventListener('change', updateCustom);
-  return () => (select.value === customValue ? custom.value : select.value).trim();
+  function showOptions() {
+    const query = search.value.trim();
+    const terms = selected ? [] : normalize(query).split(' ').filter(Boolean);
+    const matches = directory.filter(({ searchable }) => terms.every(term => searchable.includes(term)))
+      .map(({ name }) => ({ value: name, label: name }));
+    if (query && !directory.some(({ name }) => normalize(name) === normalize(query))) {
+      matches.push({ value: query, label: 'Use “' + query + '”' });
+    }
+    menu.replaceChildren(...matches.map(({ label: text, value }, index) => {
+      const option = node('div', text, 'college-option');
+      option.id = menu.id + '-' + index;
+      option.dataset.value = value;
+      option.setAttribute('role', 'option');
+      option.setAttribute('aria-selected', String(value === selected));
+      return option;
+    }));
+    menu.hidden = false;
+    menu.scrollTop = 0;
+    search.setAttribute('aria-expanded', 'true');
+    search.removeAttribute('aria-activedescendant');
+    active = -1;
+  }
+  search.addEventListener('focus', showOptions);
+  search.addEventListener('click', () => { if (menu.hidden) showOptions(); });
+  search.addEventListener('blur', closeOptions);
+  search.addEventListener('input', () => {
+    selected = '';
+    search.setCustomValidity(search.value.trim() ? 'Select your college from the options.' : '');
+    showOptions();
+  });
+  menu.addEventListener('mousedown', event => event.preventDefault());
+  menu.addEventListener('click', event => {
+    const option = event.target.closest('.college-option');
+    if (option) choose(option.dataset.value);
+  });
+  search.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !menu.hidden) {
+      event.preventDefault();
+      closeOptions();
+    }
+    if (event.key === 'Enter' && !menu.hidden) {
+      event.preventDefault();
+      const option = menu.children[active];
+      if (option) choose(option.dataset.value);
+    }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      if (menu.hidden) showOptions();
+      menu.children[active]?.classList.remove('college-option-active');
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      active = active < 0 && step < 0 ? menu.children.length - 1
+        : Math.max(0, Math.min(menu.children.length - 1, active + step));
+      const option = menu.children[active];
+      if (!option) return;
+      option.classList.add('college-option-active');
+      option.scrollIntoView({ block: 'nearest' });
+      search.setAttribute('aria-activedescendant', option.id);
+    }
+  });
+  return () => selected;
 }
 
 async function readPhoto(file) {
