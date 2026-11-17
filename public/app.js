@@ -1306,9 +1306,12 @@ get('auth-form').addEventListener('submit', async event => {
   buttons.forEach(control => { control.disabled = true; });
   error.textContent = '';
   try {
-    const account = await api('cloud-auth/' + action, Object.fromEntries(new FormData(form)));
+    const credentials = Object.fromEntries(new FormData(form));
+    const account = await api('cloud-auth/' + action, credentials);
     if (action === 'send') {
-      error.textContent = 'Check your email or phone for the verification code.';
+      error.textContent = credentials.identifier.includes('@')
+        ? 'A verification code was sent to your email (check the spam folder if not in inbox).'
+        : 'A verification code was sent to your phone.';
       form.elements.code.focus();
       return;
     }
