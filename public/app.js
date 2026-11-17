@@ -19,6 +19,9 @@ let sharedListings = [];
 let cloudListings = [];
 let user = null;
 let registration;
+let accountEmail;
+let notificationHistory = [];
+let alertTimer;
 let smsRequired = false;
 let afterRegistration;
 let accountLoading = true;
@@ -73,6 +76,36 @@ function go(name, details = {}) {
   view = { name, ...details };
   notice();
   render();
+  if (activeUser()?.startsWith('cloud-user-')) {
+    if (name === 'posted') run(loadMyListings);
+    if (name === 'notifications') run(loadNotifications);
+  }
+}
+
+async function loadMyListings() {
+  const current = view;
+  try {
+    const listings = await api('cloud-auth/my-listings?offset=' + (current.offset ?? 0));
+    if (view !== current) return;
+    if (!listings.length && current.offset) return go('posted', { offset: current.offset - 25 });
+    current.listings = listings;
+  } catch (error) {
+    if (view !== current) return;
+    current.listingsError = error.message;
+  }
+  render();
+}
+
+async function loadNotifications() {
+  const current = view;
+  const history = await activityApi('notifications');
+  if (view !== current) return;
+  notificationHistory = history;
+  render();
+}
+
+function isReceivedOrder(item) {
+  return item && 'cloud-user-' + item.seller === activeUser();
 }
 function requireAccount(action) {
   if (activeUser()) {
@@ -94,14 +127,17 @@ function photo(item, index = 0) {
   return image;
 }
 function college(item) { return item.college || 'College unavailable'; }
-function card(item) {
+function card(item, ownListing = false) {
   const article = node('article');
-  const link = button('', () => { photoIndex = 0; go('product', { id: item.id }); }, 'product-card');
+  const link = button('', () => {
+    photoIndex = 0;
+    go('product', { id: item.id, ownListing: ownListing ? item : undefined });
+  }, 'product-card');
   link.append(photo(item));
   const details = node('div', undefined, 'card-details');
   details.append(node('h3', item.title), node('p', college(item)), node('strong', money.format(item.price)));
   if (item.photos.length > 1) details.append(node('p', item.photos.length + ' photos'));
-  if (!available(item.id)) details.append(node('p', item.reserved ? 'Reserved' : 'Sold'));
+  if (item.sold || item.reserved || !available(item.id)) details.append(node('p', item.reserved ? 'Reserved' : 'Sold'));
   link.append(details);
   article.append(link);
   return article;
@@ -662,12 +698,15 @@ function renderPage(page) {
         protectedPage(page, 'Sign in to view your profile.', () => go('profile'));
         break;
       }
-      if (activeUser().startsWith('cloud-user-') && !registration) {
+      if (accountEmail) page.append(node('p', 'Verified email · ' + accountEmail));
+      if (activeUser().startsWith('cloud-user-') && (!registration || view.editProfile)) {
+        const editing = Boolean(registration);
         const form = node('form', undefined, 'stack');
         for (const [label, name, type] of [['Name', 'name', 'text'], ['College', 'college', 'text'], ['Phone number', 'phone', 'tel']]) {
           const input = node('input');
           input.type = type;
           input.maxLength = type === 'tel' ? 25 : 100;
+          input.value = registration?.[name] ?? '';
           field(form, label, input, name);
         }
         if (smsRequired) {
@@ -677,7 +716,7 @@ function renderPage(page) {
             sendCode.disabled = true;
             try {
               await api('cloud-auth/registration/sms', { phone: phone.value });
-              notice('SMS code requested. Enter it to complete registration.');
+              notice('SMS code requested. Enter it to verify your phone number.');
               form.elements.code.focus();
             } finally {
               sendCode.disabled = false;
@@ -689,9 +728,20 @@ function renderPage(page) {
           smsCode.autocomplete = 'one-time-code';
           smsCode.maxLength = 10;
           field(form, 'SMS verification code', smsCode, 'code');
+          if (editing) {
+            const phone = form.elements.phone;
+            const toggleSms = () => {
+              const changed = phone.value.trim() !== registration.phone;
+              sendCode.hidden = smsCode.parentElement.hidden = !changed;
+              smsCode.disabled = !changed;
+            };
+            phone.addEventListener('input', toggleSms);
+            toggleSms();
+          }
         }
-        const submit = node('button', 'Complete registration', 'primary');
+        const submit = node('button', editing ? 'Save changes' : 'Complete registration', 'primary');
         form.append(submit);
+        if (editing) form.append(button('Cancel edit', () => go('profile')));
         form.addEventListener('submit', event => {
           event.preventDefault();
           if (submit.disabled) return;
@@ -699,9 +749,17 @@ function renderPage(page) {
           const account = activeUser();
           run(async () => {
             try {
-              const profile = await api('cloud-auth/registration', Object.fromEntries(new FormData(form)));
+              const profile = await api(editing ? 'cloud-auth/profile' : 'cloud-auth/registration', Object.fromEntries(new FormData(form)));
               if (account !== activeUser()) return;
               registration = profile;
+              if (editing) {
+                go('profile');
+                notice('Profile updated.');
+                return;
+              }
+              const setup = await api('cloud-auth/registration');
+              if (account !== activeUser()) return;
+              registration = setup.profile;
               const next = afterRegistration;
               afterRegistration = undefined;
               if (next) await next();
@@ -709,16 +767,20 @@ function renderPage(page) {
             } finally { submit.disabled = false; }
           });
         });
-        page.append(node('p', smsRequired ? 'Add your name and college, then verify your phone number by SMS. Only StuBuy administrators can access your phone number.' : 'Add your name, college and phone number. Only StuBuy administrators can access your phone number.'), form,
+        page.append(node('p', smsRequired ? 'Verify new phone numbers by SMS. Your phone number is private to you and StuBuy administrators.' : 'Your phone number is private to you and StuBuy administrators.'), form,
           button('Sign out', signOut));
         break;
       }
-      page.append(node('p', registration ? registration.name + ' · ' + registration.college : 'Signed in'));
+      if (registration) {
+        page.append(node('p', 'Name · ' + registration.name), node('p', 'College · ' + registration.college),
+          node('p', 'Phone number · ' + (registration.phone || 'Unavailable')),
+          button('Edit profile', () => go('profile', { editProfile: true }), 'primary'));
+      }
       page.append(button('My listings', () => go('posted')), button('Sign out', signOut));
       break;
     case 'product':
-      page.append(button('Back to listings', () => go('browse')));
-      showProduct(page, product(view.id));
+      page.append(button('Back to listings', () => go(view.ownListing ? 'posted' : 'browse')));
+      showProduct(page, view.ownListing ?? product(view.id));
       break;
     case 'cart': {
       page.append(node('h1', 'Cart'));
@@ -729,26 +791,85 @@ function renderPage(page) {
     }
     case 'checkout': checkout(page, view.ids); break;
     case 'inbox': inbox(page); break;
+    case 'notifications': {
+      page.append(node('h1', 'Notifications'));
+      if (!activeUser()) {
+        protectedPage(page, 'Sign in to see your notifications.', () => go('notifications'));
+        break;
+      }
+      const items = [...activity.alerts.filter(alert => !notificationHistory.some(item => item.id === alert.id)), ...notificationHistory];
+      if (!items.length) page.append(node('p', 'No notifications yet.'));
+      for (const alert of items) {
+        const row = node('div', undefined, 'row');
+        const details = node('div');
+        details.append(button(alert.text, () => openNotification(alert)));
+        if (alert.createdAt) details.append(node('p', new Date(alert.createdAt).toLocaleString('en-IN')));
+        row.append(details);
+        if (!alert.readAt) row.append(button('Mark as read', async () => {
+          await markNotificationRead(alert);
+          await loadNotifications();
+        }));
+        page.append(row);
+      }
+      break;
+    }
     case 'post': postListing(page); break;
     case 'posted': {
       page.append(node('h1', 'My listings'));
       if (!activeUser()) { protectedPage(page, 'Sign in to see your listings.', () => go('posted')); break; }
-      const listings = [...cloudListings, ...sharedListings].filter(item => item.seller === activeUser());
+      const cloudAccount = activeUser().startsWith('cloud-user-');
+      if (cloudAccount && view.listingsError) {
+        page.append(node('p', view.listingsError), button('Try again', () => go('posted', { offset: view.offset })));
+        break;
+      }
+      if (cloudAccount && !view.listings) { page.append(node('p', 'Loading your listings…')); break; }
+      const listings = cloudAccount ? view.listings : sharedListings.filter(item => item.seller === activeUser());
       if (!listings.length) page.append(node('p', 'You have no listings yet.'));
       const grid = node('div', undefined, 'grid');
-      grid.append(...listings.map(card));
+      for (const item of listings) {
+        const listing = node('div');
+        listing.append(card(item, cloudAccount));
+        if (cloudAccount && item.seller === activeUser()) {
+          const remove = button('Delete listing', async () => {
+            if (!window.confirm('Delete this listing from StuBuy? Its order and chat history will be kept.')) return;
+            remove.disabled = true;
+            try {
+              await api('cloud-auth/my-listings/remove', { id: item.id.slice(6) });
+              cloudListings = cloudListings.filter(listing => listing.id !== item.id);
+              if (view.name === 'posted') await loadMyListings();
+              notice('Listing deleted.');
+            } finally { remove.disabled = false; }
+          });
+          listing.append(remove);
+        }
+        grid.append(listing);
+      }
       page.append(grid, button('Post a listing', () => go('post'), 'primary'));
+      const offset = view.offset ?? 0;
+      if (offset) page.append(button('Previous page', () => go('posted', { offset: offset - 25 })));
+      if (cloudAccount && listings.length === 25) page.append(button('Next page', () => go('posted', { offset: offset + 25 })));
       break;
     }
     case 'orders': {
       page.append(node('h1', 'Orders'));
       if (!activeUser()) { protectedPage(page, 'Sign in to see your orders.', () => go('orders')); break; }
-      const orders = data.orders.filter(order => order.buyer === activeUser());
-      if (!orders.length && !activity.orders.length) page.append(node('p', 'You have no orders yet.'));
+      const received = view.orderTab === 'received';
+      const orderTabs = node('nav', undefined, 'actions');
+      orderTabs.setAttribute('aria-label', 'Order sections');
+      for (const [label, orderTab] of [['My orders', 'mine'], ['Orders received', 'received']]) {
+        const selected = received === (orderTab === 'received');
+        const tab = button(label, () => go('orders', { orderTab }), selected ? 'primary' : undefined);
+        if (selected) tab.setAttribute('aria-current', 'page');
+        orderTabs.append(tab);
+      }
+      page.append(orderTabs);
+      const orders = received ? [] : data.orders.filter(order => order.buyer === activeUser());
+      const matching = activity.orders.filter(item => received ? isReceivedOrder(item) : 'cloud-user-' + item.buyer === activeUser());
+      if (!orders.length && !matching.length) page.append(node('p', received ? 'You have not received any orders yet.' : 'You have not placed any orders yet.'));
       const needsSellerResponse = item => item.status === 'pending' && !item.acceptedAt
         && !item.receivedAt && 'cloud-user-' + item.seller === activeUser();
       const priority = item => item.id === view.id ? 2 : Number(needsSellerResponse(item));
-      const displayed = [...activity.orders].sort((a, b) => priority(b) - priority(a));
+      const displayed = matching.sort((a, b) => priority(b) - priority(a));
       for (const item of displayed) {
         const row = node('div', undefined, 'row');
         const details = node('div');
@@ -966,6 +1087,10 @@ async function signOut() {
   adminSearch = '';
   editingListing = undefined;
   registration = undefined;
+  accountEmail = undefined;
+  notificationHistory = [];
+  clearTimeout(alertTimer);
+  get('alerts').replaceChildren();
   afterRegistration = undefined;
   activity = { chats: [], orders: [], alerts: [] };
   save({ cart: [] });
@@ -976,6 +1101,7 @@ get('account').addEventListener('click', () => run(() => {
   if (accountLoading || activeUser()) return go('profile');
   if (!get('auth-dialog').open) return requireAccount(() => go('profile'));
 }));
+get('notification-bell').addEventListener('click', () => go('notifications'));
 get('close-auth').addEventListener('click', () => get('auth-dialog').close());
 get('auth-dialog').addEventListener('close', () => {
   pending = undefined;
@@ -1006,6 +1132,7 @@ get('auth-form').addEventListener('submit', async event => {
     const setup = await api('cloud-auth/registration');
     if (activeUser() !== account.id) return;
     registration = setup.profile;
+    accountEmail = setup.email;
     smsRequired = setup.smsRequired;
     if (!registration) {
       afterRegistration = next;
@@ -1044,6 +1171,7 @@ run(async () => {
       const setup = user ? await api('cloud-auth/registration') : undefined;
       if (version !== accountVersion) return;
       registration = setup?.profile;
+      accountEmail = setup?.email;
       smsRequired = setup?.smsRequired ?? false;
       refreshActivity().catch(reportActivityError);
     }
@@ -1066,23 +1194,49 @@ function unreadLabel(name) {
 
 function renderAlerts() {
   const count = activity.alerts.length;
-  const menu = get('menu-toggle');
-  menu.dataset.unread = count || '';
-  menu.setAttribute('aria-label', count ? 'Open marketplace menu, ' + count + ' unread notifications' : 'Open marketplace menu');
-  get('alerts').replaceChildren(...activity.alerts.map(alert => {
-    const row = node('div', undefined, 'row');
-    row.append(button(alert.text, async () => {
-      await activityApi('seen', { id: alert.id });
-      activity.alerts = activity.alerts.filter(item => item.id !== alert.id);
-      if (alert.kind === 'message') go('inbox', { id: alert.target });
-      else go('orders', { id: alert.target });
-      await refreshActivity();
-    }), button('Dismiss', async () => {
-      await activityApi('seen', { id: alert.id });
-      await refreshActivity();
-    }));
-    return row;
-  }));
+  const badge = get('notification-count');
+  badge.hidden = !count;
+  badge.textContent = count > 99 ? '99+' : count;
+  const bell = get('notification-bell');
+  bell.setAttribute('aria-label', count ? 'Notifications, ' + count + ' unread' : 'Notifications');
+  bell.title = 'Notifications';
+}
+
+async function markNotificationRead(alert) {
+  if (alert.readAt) return;
+  const account = activeUser();
+  await activityApi('seen', { id: alert.id });
+  if (account !== activeUser()) return;
+  activity.alerts = activity.alerts.filter(item => item.id !== alert.id);
+  notificationHistory = notificationHistory.map(item => item.id === alert.id ? { ...item, readAt: new Date().toISOString() } : item);
+  renderAlerts();
+}
+
+async function openNotification(alert) {
+  const account = activeUser();
+  await markNotificationRead(alert);
+  if (account !== activeUser()) return;
+  get('alerts').replaceChildren();
+  if (alert.kind === 'message') go('inbox', { id: alert.target });
+  else {
+    const order = activity.orders.find(item => item.id === alert.target);
+    go('orders', { id: alert.target, orderTab: isReceivedOrder(order) ? 'received' : 'mine' });
+  }
+}
+
+function showNotificationToast(alerts) {
+  const latest = alerts.at(-1);
+  const popup = get('alerts');
+  const row = node('div', undefined, 'row');
+  const open = alerts.length === 1 ? () => openNotification(latest) : () => go('notifications');
+  const label = alerts.length === 1 ? latest.text : alerts.length + ' new notifications';
+  row.append(button(label, () => {
+    popup.replaceChildren();
+    return open();
+  }), button('Dismiss', () => popup.replaceChildren()));
+  popup.replaceChildren(row);
+  clearTimeout(alertTimer);
+  alertTimer = setTimeout(() => popup.replaceChildren(), 7000);
 }
 
 function reportActivityError(error) { notice(error.message); }
@@ -1108,7 +1262,12 @@ async function refreshActivity() {
     const text = draft?.value;
     const focused = draft && document.activeElement === draft;
     const ordersChanged = JSON.stringify(activity.orders) !== JSON.stringify(next.orders);
+    const newAlerts = next.alerts.filter(alert => !activity.alerts.some(previous => previous.id === alert.id));
     activity = next;
+    if (newAlerts.length) showNotificationToast(newAlerts);
+    if (view.name === 'notifications' && newAlerts.length && account.startsWith('cloud-user-')) {
+      loadNotifications().catch(reportActivityError);
+    }
     if (ordersChanged && account.startsWith('cloud-user-')) {
       api('cloud-listings').then(items => {
         if (activeUser() !== account) return;
@@ -1117,7 +1276,7 @@ async function refreshActivity() {
         if (view.name === 'product') render();
       }).catch(reportActivityError);
     }
-    if (view.name === 'admin' || view.name === 'post' || (view.name === 'profile' && !registration)) {
+    if (view.name === 'admin' || view.name === 'post' || (view.name === 'profile' && (!registration || view.editProfile))) {
       renderAlerts();
       get('tabs').querySelectorAll('button').forEach(tab => {
         if (tab.textContent.startsWith('Inbox')) tab.textContent = 'Inbox' + unreadLabel('inbox');

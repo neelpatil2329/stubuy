@@ -72,7 +72,7 @@ function adminUnlocked(req, account) {
   const [, expiry, signature] = match;
   return Number(expiry) > Date.now() / 1000 && sameSecret(signature, adminSignature(account, expiry));
 }
-async function cloudListings() {
+async function cloudListings(owner) {
   if (!supabaseUrl || !supabaseKey) return [];
   const endpoint = new URL('/rest/v1/listings', supabaseUrl);
   endpoint.search = new URLSearchParams({
@@ -80,8 +80,14 @@ async function cloudListings() {
     order: 'created_at.desc,id.desc',
     limit: '100',
   });
+  if (owner) {
+    endpoint.searchParams.set('seller_id', 'eq.' + owner.id);
+    endpoint.searchParams.set('removed_at', 'is.null');
+    endpoint.searchParams.set('offset', String(owner.offset));
+    endpoint.searchParams.set('limit', '25');
+  }
   const response = await fetch(endpoint, {
-    headers: { apikey: supabaseKey },
+    headers: { apikey: supabaseKey, ...(owner && { Authorization: 'Bearer ' + owner.token }) },
     signal: AbortSignal.timeout(5000),
   });
   if (!response.ok) throw new Error('Supabase listings returned HTTP ' + response.status);
@@ -366,7 +372,8 @@ createServer(async (req, res) => {
         }
         return reply(res, 200, { id: 'cloud-user-' + session.user.id }, cloudSessionHeaders(session));
       }
-      if (path === '/api/cloud-auth/registration' || path === '/api/cloud-auth/registration/sms') {
+      if (path === '/api/cloud-auth/registration' || path === '/api/cloud-auth/registration/sms'
+        || path === '/api/cloud-auth/profile') {
         const account = await currentAccount();
         if (!account?.email_confirmed_at || !account.email) {
           return reply(res, 401, { error: 'Sign in with your verified email.' });
@@ -374,7 +381,13 @@ createServer(async (req, res) => {
         if (method === 'GET' && path.endsWith('/registration')) {
           const response = await supabase('/rest/v1/rpc/my_registration', { token, method: 'POST', body: {} });
           if (!response.ok) return reply(res, 502, { error: 'Registration is temporarily unavailable.' });
-          return reply(res, 200, { profile: await response.json(), smsRequired: smsRegistrationEnabled });
+          const profile = await response.json();
+          if (profile) {
+            const contact = await supabase('/rest/v1/rpc/my_profile_contact', { token, method: 'POST', body: {} });
+            if (!contact.ok) return reply(res, 502, { error: 'Profile details are temporarily unavailable.' });
+            Object.assign(profile, await contact.json());
+          }
+          return reply(res, 200, { profile, email: account.email, smsRequired: smsRegistrationEnabled });
         }
         if (method === 'POST') {
           if (!allowAuthAttempt(req.socket.remoteAddress)) return reply(res, 429, { error: 'Too many attempts. Try again later.' });
@@ -393,8 +406,36 @@ createServer(async (req, res) => {
           const name = typeof input?.name === 'string' ? input.name.trim() : '';
           const college = typeof input?.college === 'string' ? input.college.trim() : '';
           const code = typeof input?.code === 'string' ? input.code.trim() : '';
-          if (!name || name.length > 100 || !college || college.length > 100 || (smsRegistrationEnabled && !/^\d{4,10}$/.test(code))) {
-            return reply(res, 400, { error: smsRegistrationEnabled ? 'Enter your name, college and SMS code.' : 'Enter your name and college.' });
+          if (!name || name.length > 100 || !college || college.length > 100) {
+            return reply(res, 400, { error: 'Enter your name and college.' });
+          }
+          if (path.endsWith('/profile')) {
+            const contact = await supabase('/rest/v1/rpc/my_profile_contact', { token, method: 'POST', body: {} });
+            if (!contact.ok) return reply(res, 502, { error: 'Could not load your profile.' });
+            const previous = await contact.json();
+            if (!previous) return reply(res, 409, { error: 'Complete registration first.' });
+            const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+            if (!serviceKey) return reply(res, 503, { error: 'Profile editing is awaiting server setup.' });
+            const verifyChange = smsRegistrationEnabled && phone !== previous.phone;
+            if (verifyChange) {
+              try { await checkRegistrationCode(account.id, phone, code); }
+              catch (error) { return reply(res, 400, { error: error.message }); }
+            }
+            const result = await fetch(new URL('/rest/v1/rpc/update_stu_profile', supabaseUrl), {
+              method: 'POST',
+              headers: { apikey: serviceKey, Authorization: 'Bearer ' + serviceKey, 'Content-Type': 'application/json' },
+              body: JSON.stringify({ account_id: account.id, full_name: name, school: college,
+                phone_number: phone, previous_phone: previous.phone, verified_change: verifyChange }),
+              signal: AbortSignal.timeout(10000),
+            });
+            if (!result.ok) return reply(res, 502, { error: 'Could not update your profile.' });
+            const updated = await result.json();
+            if (!updated) return reply(res, 409, { error: 'Your phone number changed. Reload your profile and try again.' });
+            if (verifyChange) clearRegistrationCode(account.id);
+            return reply(res, 200, updated);
+          }
+          if (smsRegistrationEnabled && !/^\d{4,10}$/.test(code)) {
+            return reply(res, 400, { error: 'Enter your SMS verification code.' });
           }
           if (!smsRegistrationEnabled) {
             const response = await supabase('/rest/v1/rpc/complete_registration', {
@@ -651,6 +692,7 @@ createServer(async (req, res) => {
       }
       const activityRoutes = {
         'GET /api/cloud-auth/activity/state': 'chat_activity',
+        'GET /api/cloud-auth/activity/notifications': 'my_stu_notifications',
         'POST /api/cloud-auth/activity/close': 'close_unpaid_order',
         'POST /api/cloud-auth/activity/accept': 'accept_cloud_order',
         'POST /api/cloud-auth/activity/confirm': 'confirm_order_receipt',
@@ -711,7 +753,30 @@ createServer(async (req, res) => {
           return reply(res, 200, { ...await response.json(),
             simulatePayouts: testPayoutSimulationEnabled() });
         }
+        if (operation === 'my_stu_notifications') return reply(res, 200, await response.json());
         if (operation === 'open_listing_chat') return reply(res, 200, { id: await response.json() });
+        return reply(res, 200, {});
+      }
+      if (path === '/api/cloud-auth/my-listings' && method === 'GET') {
+        const account = await currentAccount();
+        if (!account) return reply(res, 401, { error: 'Sign in to view your listings.' });
+        const offset = Number(url.searchParams.get('offset') ?? '0');
+        if (!Number.isSafeInteger(offset) || offset < 0) return reply(res, 400, { error: 'Invalid page.' });
+        return reply(res, 200, await cloudListings({ id: account.id, token, offset }));
+      }
+      if (path === '/api/cloud-auth/my-listings/remove' && method === 'POST') {
+        if (!await currentAccount()) return reply(res, 401, { error: 'Sign in to delete a listing.' });
+        const input = await readJson(req, 4096);
+        if (!isOrderId(input?.id)) return reply(res, 400, { error: 'Choose a valid listing.' });
+        const result = await supabase('/rest/v1/rpc/remove_own_stu_listing', {
+          token, method: 'POST', body: { listing_uuid: input.id },
+        });
+        if (!result.ok) {
+          const failure = await result.json().catch(() => ({}));
+          if (failure.code === '22023') return reply(res, 409, { error: 'Finish or close the active order before deleting this listing.' });
+          return reply(res, 502, { error: 'Could not delete the listing.' });
+        }
+        if (!await result.json()) return reply(res, 404, { error: 'Listing unavailable.' });
         return reply(res, 200, {});
       }
       if (method === 'POST' && path.endsWith('/publish')) {
