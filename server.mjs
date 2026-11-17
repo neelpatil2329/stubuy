@@ -691,7 +691,7 @@ createServer(async (req, res) => {
         }
       }
       const activityRoutes = {
-        'GET /api/cloud-auth/activity/state': 'chat_activity',
+        'GET /api/cloud-auth/activity/state': 'stu_inbox_activity',
         'GET /api/cloud-auth/activity/notifications': 'my_stu_notifications',
         'POST /api/cloud-auth/activity/close': 'close_unpaid_order',
         'POST /api/cloud-auth/activity/accept': 'accept_cloud_order',
@@ -749,7 +749,7 @@ createServer(async (req, res) => {
         if (response.status === 403) return reply(res, 403, { error: 'This record is unavailable for your account.' });
         if (response.status === 400) return reply(res, 400, { error: operation === 'confirm_order_receipt' ? 'The seller must accept and any required payment must be verified before you can confirm receipt.' : ['accept_cloud_order', 'close_unpaid_order'].includes(operation) ? 'This order is no longer eligible for that action.' : 'Check the details and try again.' });
         if (!response.ok) return reply(res, 502, { error: 'Cloud Inbox is temporarily unavailable.' });
-        if (operation === 'chat_activity') {
+        if (operation === 'stu_inbox_activity') {
           return reply(res, 200, { ...await response.json(),
             simulatePayouts: testPayoutSimulationEnabled() });
         }

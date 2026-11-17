@@ -3,6 +3,14 @@ import { categories, colleges } from './marketplace-options.js';
 
 const mainCategories = ['Electronics', 'Books', 'Stationery', 'Clothes', 'Sports Equipment'];
 const moreCategories = categories.filter(category => !mainCategories.includes(category));
+const menuIcons = {
+  'All products': '▦', Electronics: '💻', Books: '📚', Stationery: '✏️', Clothes: '👕',
+  'Sports Equipment': '🏸', 'Bicycles & Accessories': '🚲', 'Hostel & Home': '🏠',
+  Furniture: '🪑', 'Kitchen & Appliances': '🍳', 'Lab & Engineering': '🧪',
+  'Art & Craft': '🎨', 'Musical Instruments': '🎸', Gaming: '🎮',
+  'Bags & Accessories': '🎒', Other: '📦', Cart: '🛒', Inbox: '💬',
+  Orders: '🧾', 'My listings': '🏷️', 'Post a listing': '➕', 'Admin · All listings': '🛡️',
+};
 const storageKey = 'retrade.preview.v1';
 const money = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
 const samples = [
@@ -162,7 +170,7 @@ function browse() {
   });
   if (sort !== 'new') matches.sort((a, b) => sort === 'low' ? a.price - b.price : b.price - a.price);
   get('category-title').textContent = category || 'All listings';
-  get('results').replaceChildren(...(matches.length ? matches.map(card) : [node('p', 'No listings match your search.')]));
+  get('results').replaceChildren(...(matches.length ? matches.map(item => card(item)) : [node('p', 'No listings match your search.')]));
 }
 function showProduct(page, item) {
   if (!item) { page.append(node('p', 'Listing unavailable.')); return; }
@@ -312,19 +320,66 @@ function inbox(page) {
   page.append(node('h1', 'Inbox'));
   if (!activeUser()) return protectedPage(page, 'Sign in to see your conversations.', () => go('inbox'));
   const chats = [...activity.chats, ...data.chats.filter(chat => [chat.buyer, chat.seller].includes(activeUser()))];
-  const chat = chats.find(item => item.id === view.id);
   if (!chats.length) { page.append(node('p', 'No conversations yet. Open a listing to message its seller.')); return; }
-  const threads = node('div', undefined, 'actions');
-  chats.forEach(item => threads.append(button(item.title + (activity.alerts.some(alert => alert.kind === 'message' && alert.target === item.id) ? ' · New' : ''), async () => {
-    const unseen = activity.alerts.filter(alert => alert.kind === 'message' && alert.target === item.id);
-    go('inbox', { id: item.id });
-    for (const alert of unseen) await activityApi('seen', { id: alert.id });
-    if (unseen.length) await refreshActivity();
-  }, chat?.id === item.id ? 'primary' : undefined)));
-  page.append(threads);
-  if (!chat) return;
+  const people = new Map();
+  for (const chat of chats) {
+    const peer = activity.participants?.[chat.id];
+    const key = peer?.key ?? (chat.buyer === activeUser() ? chat.seller : chat.buyer) ?? chat.id;
+    if (!people.has(key)) {
+      people.set(key, { name: peer?.name || 'StuBuy member ' + (peer?.id ?? key.slice(-6)),
+        code: peer?.id ?? key.slice(-6), chats: [], messages: [] });
+    }
+    const person = people.get(key);
+    person.chats.push(chat);
+    chat.messages.forEach((message, index) => person.messages.push({
+      message, order: peer?.messageIds?.[index] ?? index, chatId: chat.id,
+    }));
+  }
+  const conversations = [...people.values()];
+  for (const person of conversations) {
+    person.messages.sort((a, b) => a.order - b.order);
+    person.latest = person.messages.at(-1);
+    person.unread = activity.alerts.filter(alert => alert.kind === 'message'
+      && person.chats.some(chat => chat.id === alert.target));
+  }
+  conversations.sort((a, b) => (b.latest?.order ?? 0) - (a.latest?.order ?? 0));
+  const selected = conversations.find(person => person.chats.some(chat => chat.id === view.id));
+  const nameFor = person => conversations.some(other => other !== person && other.name === person.name)
+    ? person.name + ' · ' + person.code : person.name;
+  const fromMe = message => (message.from ?? 'user-' + message.sender) === activeUser();
+  const threads = node('nav', undefined, 'chat-threads');
+  threads.setAttribute('aria-label', 'Conversations');
+  for (const person of conversations) {
+    const name = nameFor(person);
+    const thread = button(undefined, async () => {
+      go('inbox', { id: person.latest?.chatId ?? person.chats[0].id });
+      for (const alert of person.unread) await markNotificationRead(alert);
+      if (person.unread.length) { render(); await refreshActivity(); }
+    }, 'chat-thread');
+    if (selected === person) thread.setAttribute('aria-current', 'true');
+    const avatar = node('span', Array.from(name)[0].toUpperCase(), 'chat-avatar');
+    avatar.setAttribute('aria-hidden', 'true');
+    thread.append(avatar, node('strong', name));
+    if (person.unread.length) {
+      thread.setAttribute('aria-label', name + ', ' + person.unread.length + ' unread');
+      thread.append(node('span', undefined, 'chat-unread'));
+    }
+    threads.append(thread);
+  }
+  if (!selected) {
+    page.append(threads);
+    return;
+  }
+  const chat = selected.chats.find(item => item.id === view.id);
+  const name = nameFor(selected);
+  page.append(button('Back to inbox', () => go('inbox')), node('h2', name));
   const messages = node('div', undefined, 'messages');
-  chat.messages.forEach(message => messages.append(node('p', ((message.from ?? 'user-' + message.sender) === activeUser() ? 'You · ' : 'Other participant · ') + message.text, 'message')));
+  for (const { message } of selected.messages) {
+    const mine = fromMe(message);
+    const bubble = node('div', undefined, 'message' + (mine ? ' message-mine' : ''));
+    bubble.append(node('strong', mine ? 'You' : name), node('p', message.text));
+    messages.append(bubble);
+  }
   const form = node('form', undefined, 'actions');
   const input = node('input');
   input.name = 'message';
@@ -1015,12 +1070,17 @@ function render() {
   get('cart-tab').setAttribute('aria-label', count ? 'Cart, ' + count + ' items' : 'Cart');
   renderAlerts();
   const tabs = get('tabs');
-  const menuButton = (label, current, action) => {
-    const tab = button(label, async () => {
+  const menuButton = (label, current, action, section) => {
+    const tab = button(undefined, async () => {
       get('menu').close();
       await action();
       if (view.name === 'browse') get('category-title').scrollIntoView({ block: 'start' });
     });
+    const icon = node('span', menuIcons[label], 'sidebar-icon');
+    icon.setAttribute('aria-hidden', 'true');
+    const text = node('span', label + (section ? unreadLabel(section) : ''));
+    if (section) text.dataset.menuSection = section;
+    tab.append(icon, text);
     if (current) tab.setAttribute('aria-current', 'true');
     return tab;
   };
@@ -1038,7 +1098,7 @@ function render() {
     categoryDisclosure,
     node('h3', 'Your marketplace'),
     ...[['cart', 'Cart'], ['inbox', 'Inbox'], ['orders', 'Orders'], ['posted', 'My listings'], ['post', 'Post a listing']]
-      .map(([name, label]) => menuButton(label + (unreadLabel(name)), view.name === name, () => go(name))),
+      .map(([name, label]) => menuButton(label, view.name === name, () => go(name), name)),
   );
   if (adminDashboard && activeUser()) {
     tabs.append(menuButton('Admin · All listings', view.name === 'admin' && adminTab === 'listings',
@@ -1200,6 +1260,15 @@ function renderAlerts() {
   const bell = get('notification-bell');
   bell.setAttribute('aria-label', count ? 'Notifications, ' + count + ' unread' : 'Notifications');
   bell.title = 'Notifications';
+  const unreadMessages = activity.alerts.filter(alert => alert.kind === 'message').length;
+  const inboxBadge = get('inbox-count');
+  inboxBadge.hidden = !unreadMessages;
+  inboxBadge.textContent = unreadMessages > 99 ? '99+' : unreadMessages;
+  get('inbox-tab').setAttribute('aria-label', unreadMessages ? 'Inbox, ' + unreadMessages + ' unread messages' : 'Inbox');
+  for (const [section, label] of [['inbox', 'Inbox'], ['orders', 'Orders']]) {
+    const text = get('tabs').querySelector('[data-menu-section="' + section + '"]');
+    if (text) text.textContent = label + unreadLabel(section);
+  }
 }
 
 async function markNotificationRead(alert) {
@@ -1278,10 +1347,6 @@ async function refreshActivity() {
     }
     if (view.name === 'admin' || view.name === 'post' || (view.name === 'profile' && (!registration || view.editProfile))) {
       renderAlerts();
-      get('tabs').querySelectorAll('button').forEach(tab => {
-        if (tab.textContent.startsWith('Inbox')) tab.textContent = 'Inbox' + unreadLabel('inbox');
-        if (tab.textContent.startsWith('Orders')) tab.textContent = 'Orders' + unreadLabel('orders');
-      });
       return;
     }
     render();
