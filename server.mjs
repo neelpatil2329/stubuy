@@ -2,7 +2,7 @@ import { verifyRazorpaySignature, reconcileRazorpayEvent } from './razorpay-webh
 import { cancelTestPayment, getTestPayment, getTestRefund, testPaymentsConfigured } from './test-payments.mjs';
 import { normalizePhone, sendRegistrationCode, checkRegistrationCode, clearRegistrationCode } from './registration-sms.mjs';
 import { orderEmailHealthy, startOrderEmails } from './order-emails.mjs';
-import { categories } from './public/marketplace-options.js';
+import { categories, itemConditions } from './public/marketplace-options.js';
 import { createServer } from 'node:http';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
@@ -98,6 +98,7 @@ async function cloudListings(owner) {
     college: item.college,
     category: item.category,
     price: item.price_paise / 100,
+    condition: item.item_condition,
     photos: item.listing_photos.sort((a, b) => a.position - b.position).map(photo => {
       const objectPath = photo.object_path.split('/').map(encodeURIComponent).join('/');
       return supabaseUrl.replace(/\/$/, '') + '/storage/v1/object/public/listing-photos/' + objectPath;
@@ -792,10 +793,11 @@ createServer(async (req, res) => {
       if (method === 'POST' && path.endsWith('/publish')) {
         const account = await currentAccount();
         if (!account) return reply(res, 401, { error: 'Verify your account before posting.' });
-        const { title, description, college, category, price, photos } = await readJson(req, 11_000_000) ?? {};
+        const { title, description, college, category, condition, price, photos } = await readJson(req, 11_000_000) ?? {};
         const validText = (value, max) => typeof value === 'string' && value.trim().length > 0 && value.trim().length <= max;
         if (!validText(title, 80) || !validText(description, 1000) || !validText(college, 100)
           || !categories.includes(category)
+          || (condition !== undefined && !itemConditions.includes(condition))
           || !Number.isSafeInteger(price) || price < 0 || price > 10000000
           || !Array.isArray(photos) || photos.length < 1 || photos.length > 4) {
           return reply(res, 400, { error: 'Check the listing details and select one to four photos.' });
@@ -815,9 +817,11 @@ createServer(async (req, res) => {
             });
             if (!upload.ok) throw new Error('Photo upload returned HTTP ' + upload.status);
           }
-          const published = await supabase('/rest/v1/rpc/publish_listing', {
+          const operation = condition === undefined ? 'publish_listing' : 'publish_listing_with_condition';
+          const published = await supabase('/rest/v1/rpc/' + operation, {
             method: 'POST', token, body: { listing_title: title.trim(), listing_description: description.trim(),
-              listing_college: college.trim(), listing_category: category, listing_price: price * 100, photo_paths: paths },
+              listing_college: college.trim(), listing_category: category, listing_price: price * 100,
+              photo_paths: paths, ...(condition !== undefined && { listing_condition: condition }) },
           });
           if (!published.ok) throw new Error('Listing publish returned HTTP ' + published.status);
           return reply(res, 201, { id: await published.json() });

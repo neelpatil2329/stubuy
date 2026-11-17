@@ -1,5 +1,5 @@
 const get = id => document.getElementById(id);
-import { categories, colleges } from './marketplace-options.js';
+import { categories, colleges, itemConditions } from './marketplace-options.js';
 
 const mainCategories = ['Electronics', 'Books', 'Stationery', 'Clothes', 'Sports Equipment'];
 const moreCategories = categories.filter(category => !mainCategories.includes(category));
@@ -147,9 +147,14 @@ function card(item, ownListing = false) {
   }, 'product-card');
   link.append(photo(item));
   const details = node('div', undefined, 'card-details');
-  details.append(node('h3', item.title), listingAttribution(item), node('strong', money.format(item.price)));
-  if (item.photos.length > 1) details.append(node('p', item.photos.length + ' photos'));
-  if (item.sold || item.reserved || !available(item.id)) details.append(node('p', item.reserved ? 'Reserved' : 'Sold'));
+  const availability = item.sold ? 'Sold' : item.reserved ? 'Reserved' : available(item.id) ? 'Available' : 'Sold';
+  const summary = node('div', undefined, 'card-summary');
+  summary.append(node('strong', money.format(item.price), 'card-price'),
+    node('span', availability, 'listing-state listing-state-' + availability.toLowerCase()));
+  const condition = item.condition || 'Condition not specified';
+  const photoCount = item.photos.length > 1 ? ' · ' + item.photos.length + ' photos' : '';
+  details.append(node('h3', item.title), summary, listingAttribution(item),
+    node('p', condition + photoCount, 'card-condition'));
   link.append(details);
   article.append(link);
   return article;
@@ -203,7 +208,8 @@ function showProduct(page, item) {
     gallery.append(picker);
   }
   const info = node('div');
-  info.append(node('p', item.category, 'muted'), node('h1', item.title), listingAttribution(item), node('strong', money.format(item.price), 'price'), node('p', item.description));
+  info.append(node('p', item.category, 'muted'), node('h1', item.title), listingAttribution(item),
+    node('strong', money.format(item.price), 'price'), node('p', 'Condition · ' + (item.condition || 'Not specified')), node('p', item.description));
   const actions = node('div', undefined, 'actions');
   if (canBuy(item)) {
     actions.append(button(data.cart.includes(item.id) ? 'View cart' : 'Add to cart', () => {
@@ -613,6 +619,9 @@ function postListing(page) {
   const kind = node('select');
   options(kind, categories, 'Choose a category');
   field(form, 'Category', kind, 'category');
+  const condition = node('select');
+  options(condition, itemConditions, 'Choose a condition');
+  field(form, 'Item condition', condition, 'condition');
   const price = node('input');
   Object.assign(price, { type: 'number', min: '0', max: '10000000', step: '1' });
   field(form, 'Price in rupees', price, 'price');
@@ -661,7 +670,7 @@ function postListing(page) {
       if (!selectedPhotos.length) throw new Error('Add at least one product photo.');
       const seller = activeUser();
       const listing = { id: crypto.randomUUID(), seller, title: title.value.trim(), description: description.value.trim(),
-        college, category: kind.value, price: Number(price.value) };
+        college, category: kind.value, condition: condition.value, price: Number(price.value) };
       submit.disabled = true;
       try {
         listing.photos = await Promise.all(selectedPhotos.map(readPhoto));
@@ -1194,7 +1203,7 @@ function renderPage(page) {
           actions.append(refund);
         }
         if (isBuyer && item.acceptedAt && !item.receivedAt && item.refundStatus !== 'pending' && (item.status === 'paid' || (item.status === 'pending' && (item.price === 0 || item.paymentMethod === 'cod')))) {
-          const confirm = button('Confirm received', () => requireAccount(async () => {
+          const confirm = button(item.paymentMethod === 'cod' ? 'Confirm pickup' : 'Confirm received', () => requireAccount(async () => {
             confirm.disabled = true;
             try {
               await activityApi('confirm', { id: item.id });
@@ -1202,7 +1211,11 @@ function renderPage(page) {
 
             } finally { confirm.disabled = false; }
           }), 'primary');
-          actions.append(confirm);
+          actions.prepend(confirm);
+        }
+        if (!actions.querySelector('.primary') && !item.receivedAt && ['pending', 'paid'].includes(item.status)) {
+          if (isBuyer && !item.acceptedAt) row.append(node('p', 'Waiting for the seller to accept.', 'order-next'));
+          if (isSeller && item.acceptedAt && item.paymentMethod === 'cod') row.append(node('p', 'Waiting for the buyer to confirm pickup.', 'order-next'));
         }
         if (actions.childElementCount) row.append(actions);
         page.append(row);

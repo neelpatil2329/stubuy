@@ -68,6 +68,13 @@ button[aria-pressed="true"] { background: #dceacc; border-color: #457548; }
 .product-card { display: block; width: 100%; text-align: left; border: 0; padding: 0; border-radius: 0; }
 .product-card .card-details { padding: 16px; }
 .product-card .card-details p { font-size: .9rem; font-weight: normal; color: #49604b; }
+.product-card h3 { margin: 0 0 6px; line-height: 1.25; }
+.product-card .card-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 10px; padding: 0; }
+.card-price { color: #254c31; font-size: 1.2rem; }
+.listing-state { border-radius: 12px; padding: 2px 8px; font-size: .72rem; background: #edf0e9; color: #38473a; }
+.listing-state-available { background: #e0efd8; color: #254c31; }
+.listing-state-reserved { background: #f8ecd1; color: #634516; }
+.product-card .listing-attribution, .product-card .card-condition { margin: 6px 0 0; }
 .listing-attribution { color: #49604b; line-height: 1.45; }
 .placeholder { background: #e5eddd; color: #49604b; display: grid; place-items: center; min-height: 180px; font-weight: normal; }
 #page { padding: clamp(24px, 5vw, 52px) 0 32px; }
@@ -115,6 +122,7 @@ button[aria-pressed="true"] { background: #dceacc; border-color: #457548; }
 .order-facts dt { color: #49604b; font-size: .8rem; }
 .order-facts dd { margin: 2px 0 0; font-weight: 650; font-size: .9rem; }
 .order-card .order-actions { margin-top: 16px; gap: 8px; }
+.order-next { margin: 14px 0 0; color: #49604b; }
 .chat-threads { display: grid; gap: 8px; min-height: 0; max-width: 760px; margin: 0; padding: 10px; border: 1px solid #dbe3d6; border-radius: 18px; background: #fbfcf7; box-shadow: 0 6px 20px #203b2410; }
 .chat-thread { display: flex; align-items: center; gap: 12px; text-align: left; width: 100%; padding: 10px 12px; border-radius: 12px; background: #fffefa; }
 .chat-thread:hover { background: #eef4e8; border-color: #a3b79a; }
@@ -188,11 +196,24 @@ header nav > .actions { margin-left: auto; }
 .hero p { max-width: 44ch; }
 @media (max-width: 640px) {
   .hero {
-    min-height: 540px;
-    justify-content: flex-end;
-    background-position: right top;
-    background-image: linear-gradient(0deg, #dceacc 5%, #dceaccf5 50%, #dceacc00 86%), url("/campus-doodles.png");
+    min-height: 0;
+    margin-top: 14px;
+    padding: 22px 18px;
+    background-position: right center;
+    background-image: linear-gradient(90deg, #dceacc 10%, #dceaccf0 57%, #dceacc50 100%), url("/campus-doodles.png");
   }
+  .hero h1 { font-size: clamp(29px, 7.5vw, 42px); max-width: 16ch; margin-bottom: 10px; }
+  .hero p { font-size: .9rem; line-height: 1.44; }
+  .hero-link { margin-top: 12px; }
+  .market { padding-top: 8px; }
+  .market-header { margin-top: 8px; }
+}
+@media (360px <= width <= 540px) {
+  #results { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  #results article img, #results .placeholder { height: 128px; min-height: 0; }
+  #results .card-details { padding: 10px; }
+  #results h3 { font-size: .95rem; }
+  #results .card-details p { font-size: .8rem; }
 }
 /* Continue the campus doodles behind listings and marketplace pages. */
 body {

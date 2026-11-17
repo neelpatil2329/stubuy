@@ -16,6 +16,8 @@ export const categories = [
   'Other',
 ];
 
+export const itemConditions = ['New', 'Like new', 'Good', 'Fair', 'For parts'];
+
 // IIT and NIT coverage follows JoSAA's participating institutes. The broader
 // directory uses familiar campus names and aliases to help sellers find a match.
 export const colleges = [
