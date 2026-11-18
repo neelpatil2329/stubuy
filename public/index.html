@@ -9,15 +9,16 @@
 </head>
 <body>
   <header>
-    <nav aria-label="Account and shopping">
+    <nav class="site-nav" aria-label="Account and shopping">
       <button id="menu-toggle" class="icon-button" aria-label="Open marketplace menu" aria-controls="menu"><span class="menu-icon" aria-hidden="true"></span></button><button class="brand" data-page="browse"><svg class="brand-mark" viewBox="0 0 32 32" width="30" height="30" aria-hidden="true" focusable="false"><path d="M23.7 5.5C18.1 1.8 9 3.1 5.2 9.5C.8 16.4 4.7 25.5 11.6 28C18.2 30.3 26.6 26.2 28 19.3C29.4 12 24 6.7 17.5 7.2C11.1 7 7.2 12.1 8.1 17.7C8.8 22.6 14.1 25.1 18.8 23.1C23.5 21 24.7 15.7 21.5 12.7C18.8 10.1 14.2 11.2 12.8 14.2C11.4 17.6 14 20.5 17 19.6C19.3 19 20.2 16.2 18.4 15.1C17.2 14.4 15.7 15.3 16.1 16.7" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/></svg>StuBuy</button>
-      <div class="actions">
-        <form id="top-search" role="search"><input id="search" type="search" aria-label="Search products" placeholder="Search products"><button class="icon-button" aria-label="Search"><span class="search-icon" aria-hidden="true"></span></button></form><button id="account" class="icon-button"><span class="person-icon" aria-hidden="true"></span></button>
+      <div class="header-actions">
+        <button id="account" class="icon-button"><span class="person-icon" aria-hidden="true"></span></button>
         <button id="notification-bell" class="icon-button" aria-label="Notifications"><span class="bell-icon" aria-hidden="true"></span><span id="notification-count" hidden></span></button>
         <button data-page="inbox" id="inbox-tab" class="icon-button" aria-label="Inbox" title="Inbox"><span class="chat-icon" aria-hidden="true"></span><span id="inbox-count" hidden></span></button>
         <button data-page="cart" id="cart-tab" class="icon-button" aria-label="Cart"><span class="cart-icon" aria-hidden="true"></span><span id="cart-count" hidden></span></button>
-        <button class="primary" data-page="post">Post a listing</button>
+        <button class="primary header-post" data-page="post">Post a listing</button>
       </div>
+      <form id="top-search" role="search"><input id="search" type="search" aria-label="Search products" placeholder="Search products" enterkeyhint="search"></form>
     </nav>
 
   </header>
@@ -34,6 +35,7 @@
       </div>
       <div class="market-header">
         <h2 id="category-title">All listings</h2>
+        <button class="primary mobile-post" data-page="post">Post a listing</button>
         <div class="actions filters">
 
           <select id="college-filter" aria-label="Filter by college">
