@@ -705,7 +705,7 @@ createServer(async (req, res) => {
         'GET /api/cloud-auth/activity/state': 'stu_inbox_activity',
         'GET /api/cloud-auth/activity/notifications': 'my_stu_notifications',
         'POST /api/cloud-auth/activity/close': 'close_unpaid_order',
-        'POST /api/cloud-auth/activity/accept': 'accept_cloud_order',
+        'POST /api/cloud-auth/activity/accept': 'accept_cloud_order_with_chat',
         'POST /api/cloud-auth/activity/confirm': 'confirm_order_receipt',
         'POST /api/cloud-auth/activity/order': 'place_cloud_order',
         'POST /api/cloud-auth/activity/chat': 'open_listing_chat',
@@ -724,7 +724,7 @@ createServer(async (req, res) => {
             return reply(res, 400, { error: 'Choose a valid order action.' });
           }
           args = { order_uuid: input.id, reason: input.reason };
-        } else if (['accept_cloud_order', 'confirm_order_receipt'].includes(operation)) {
+        } else if (['accept_cloud_order_with_chat', 'confirm_order_receipt'].includes(operation)) {
           if (!isUuid(input?.id)) return reply(res, 400, { error: 'Choose a valid order.' });
           args = { order_uuid: input.id };
         } else if (operation === 'place_cloud_order') {
@@ -754,18 +754,20 @@ createServer(async (req, res) => {
         }
         const response = await supabase('/rest/v1/rpc/' + operation, { method: 'POST', token, body: args });
         if (response.status === 404) return reply(res, 503, {
-          error: ['place_cloud_order', 'accept_cloud_order', 'confirm_order_receipt', 'close_unpaid_order'].includes(operation) ? 'Cloud orders need the latest migration.' : 'Cloud Inbox needs the messaging migration.',
+          error: ['place_cloud_order', 'accept_cloud_order_with_chat', 'confirm_order_receipt', 'close_unpaid_order'].includes(operation) ? 'Cloud orders need the latest migration.' : 'Cloud Inbox needs the messaging migration.',
         });
         if (response.status === 409) return reply(res, 409, { error: 'An item is already reserved or belongs to you.' });
         if (response.status === 403) return reply(res, 403, { error: 'This record is unavailable for your account.' });
-        if (response.status === 400) return reply(res, 400, { error: operation === 'confirm_order_receipt' ? 'The seller must accept and any required payment must be verified before you can confirm receipt.' : ['accept_cloud_order', 'close_unpaid_order'].includes(operation) ? 'This order is no longer eligible for that action.' : 'Check the details and try again.' });
+        if (response.status === 400) return reply(res, 400, { error: operation === 'confirm_order_receipt' ? 'The seller must accept and any required payment must be verified before you can confirm receipt.' : ['accept_cloud_order_with_chat', 'close_unpaid_order'].includes(operation) ? 'This order is no longer eligible for that action.' : 'Check the details and try again.' });
         if (!response.ok) return reply(res, 502, { error: 'Cloud Inbox is temporarily unavailable.' });
         if (operation === 'stu_inbox_activity') {
           return reply(res, 200, { ...await response.json(),
             simulatePayouts: testPayoutSimulationEnabled() });
         }
         if (operation === 'my_stu_notifications') return reply(res, 200, await response.json());
-        if (operation === 'open_listing_chat') return reply(res, 200, { id: await response.json() });
+        if (operation === 'open_listing_chat' || operation === 'accept_cloud_order_with_chat') {
+          return reply(res, 200, { id: await response.json() });
+        }
         return reply(res, 200, {});
       }
       if (path === '/api/cloud-auth/my-listings' && method === 'GET') {

@@ -443,7 +443,7 @@ function inbox(page) {
   input.name = 'message';
   input.required = true;
   input.maxLength = 500;
-  input.placeholder = 'Write a message';
+  input.placeholder = view.arrangePickup ? 'Suggest a pickup time and place' : 'Write a message';
   input.setAttribute('aria-label', 'Message');
   const send = node('button', 'Send', 'primary');
   form.append(input, send);
@@ -1132,10 +1132,20 @@ function renderPage(page) {
           actions.append(close);
         }
         if (needsSellerResponse(item) || (item.buyer && isSeller && !item.acceptedAt && !item.receivedAt && item.status === 'paid')) {
-          actions.prepend(button('Accept order', () => requireAccount(async () => {
-            await activityApi('accept', { id: item.id });
-            await refreshActivity();
-          }), 'primary'));
+          const accept = button('Accept order', () => requireAccount(async () => {
+            accept.disabled = true;
+            const account = activeUser();
+            const orderView = view;
+            try {
+              const chat = await activityApi('accept', { id: item.id });
+              if (account !== activeUser()) return;
+              if (view === orderView) go('inbox', { id: chat.id, arrangePickup: true });
+              await refreshActivity();
+            } finally {
+              accept.disabled = false;
+            }
+          }), 'primary');
+          actions.prepend(accept);
         }
         if (isBuyer && item.acceptedAt && !item.receivedAt && item.status === 'pending'
           && item.price > 0 && item.paymentMethod !== 'cod') {
