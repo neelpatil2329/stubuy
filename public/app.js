@@ -1352,6 +1352,32 @@ get('account').addEventListener('click', () => run(() => {
 }));
 get('notification-bell').addEventListener('click', () => go('notifications'));
 get('close-auth').addEventListener('click', () => get('auth-dialog').close());
+document.querySelectorAll('[data-provider]').forEach(control => {
+  control.addEventListener('click', async () => {
+    control.disabled = true;
+    get('auth-error').textContent = '';
+    try {
+      const result = await api('cloud-auth/oauth/start', { provider: control.dataset.provider });
+      window.location.assign(result.url);
+    } catch (failure) {
+      get('auth-error').textContent = failure.message;
+      control.disabled = false;
+    }
+  });
+});
+api('cloud-auth/providers').then(providers => {
+  document.querySelectorAll('[data-provider]').forEach(control => {
+    control.hidden = providers[control.dataset.provider] !== true;
+  });
+  get('social-auth').hidden = !providers.google && !providers.apple;
+}).catch(() => {});
+if (new URLSearchParams(window.location.search).get('auth_error') === 'oauth') {
+  get('auth-error').textContent = 'Sign-in could not be completed. Try again or use your email.';
+  get('auth-dialog').showModal();
+  const cleanUrl = new URL(window.location.href);
+  cleanUrl.searchParams.delete('auth_error');
+  history.replaceState(null, '', cleanUrl);
+}
 get('auth-dialog').addEventListener('close', () => {
   pending = undefined;
   get('auth-form').reset();
@@ -1368,9 +1394,7 @@ get('auth-form').addEventListener('submit', async event => {
     const credentials = Object.fromEntries(new FormData(form));
     const account = await api('cloud-auth/' + action, credentials);
     if (action === 'send') {
-      error.textContent = credentials.identifier.includes('@')
-        ? 'A verification code was sent to your email (check the spam folder if not in inbox).'
-        : 'A verification code was sent to your phone.';
+      error.textContent = 'A verification code was sent to your email (check the spam folder if not in inbox).';
       form.elements.code.focus();
       return;
     }

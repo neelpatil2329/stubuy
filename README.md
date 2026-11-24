@@ -89,3 +89,33 @@ HTTPS STUBUY_PUBLIC_ORIGIN, and the new project's SUPABASE_URL,
 SUPABASE_PUBLISHABLE_KEY, and SUPABASE_SERVICE_ROLE_KEY. Set up separate admin
 and email settings. Leave Razorpay credentials and payout simulation disabled
 until live payment support is ready.
+
+## Google and Apple sign-in
+
+The sign-in dialog shows Google and Apple when each provider is enabled in
+the connected Supabase project's Authentication provider settings.
+Configure each environment's providers independently.
+
+For Google, create a Web application OAuth client in Google Cloud, register
+`https://<project-ref>.supabase.co/auth/v1/callback` as its authorized redirect
+URI, and save its client ID and secret in Supabase's Google provider settings.
+For Apple, configure Sign in with Apple in an Apple Developer account with a
+Services ID, signing key, and the same Supabase callback URL. Save the Services
+ID and generated client secret in Supabase's Apple provider settings. Apple's
+web OAuth secret must be renewed at least every six months.
+
+In Supabase Authentication URL Configuration, allow the app callback URL
+`https://stubuy-production.onrender.com/api/cloud-auth/oauth/callback` and its
+state query parameter. A redirect allow-list entry ending in
+`/api/cloud-auth/oauth/callback?state=*` accommodates the random state value.
+Use the corresponding staging or local origin for those environments.
+Set the Site URL to that environment's app origin.
+
+The server exchanges the authorization code using PKCE and creates the existing
+HTTP-only StuBuy session cookies. Users return to their profile to complete
+registration. Test both a new account and an existing email account after
+provider configuration and deployment, including cancelled sign-in.
+
+Provider setup references are available in the
+[Supabase Google guide](https://supabase.com/docs/guides/auth/social-sign-in/auth-google)
+and [Supabase Apple guide](https://supabase.com/docs/guides/auth/social-sign-in/auth-apple).

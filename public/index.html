@@ -56,8 +56,15 @@
     <form id="auth-form">
       <button class="close" type="button" aria-label="Close sign-in" id="close-auth">×</button>
       <h2>Sign in or register</h2>
-      <p>Verify your email address or phone number to post to StuBuy.</p>
-      <label>Email or phone <input name="identifier" required maxlength="254" autocomplete="username"></label>
+      <div id="social-auth" hidden>
+        <div class="actions">
+          <button type="button" data-provider="google" hidden>Continue with Google</button>
+          <button type="button" data-provider="apple" hidden>Continue with Apple</button>
+        </div>
+        <p>Or use your email</p>
+      </div>
+      <p>Verify your email address to post to StuBuy.</p>
+      <label>Email address <input name="identifier" type="email" required maxlength="254" autocomplete="email"></label>
       <label>Verification code <input name="code" inputmode="numeric" maxlength="10" autocomplete="one-time-code"></label>
       <div class="actions"><button value="send">Send code</button><button value="verify" class="primary">Verify and sign in</button></div>
       <p id="auth-error" role="alert"></p>

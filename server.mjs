@@ -312,6 +312,53 @@ createServer(async (req, res) => {
         .replace('<body>', '<body data-stubuy-environment="' + environment + '">') : content);
     }
     if (supabaseUrl && supabaseKey && path.startsWith('/api/cloud-auth/')) {
+      if (method === 'GET' && path === '/api/cloud-auth/providers') {
+        const response = await supabase('/auth/v1/settings');
+        if (!response.ok) return reply(res, 503, { error: 'Sign-in options are temporarily unavailable.' });
+        const settings = await response.json();
+        return reply(res, 200, { google: settings.external?.google === true, apple: settings.external?.apple === true });
+      }
+      const oauthCookie = (value, seconds) => 'stu_oauth=' + value
+        + '; Path=/api/cloud-auth/oauth; HttpOnly; SameSite=Lax; Max-Age=' + seconds + secureCookie;
+      if (method === 'POST' && path === '/api/cloud-auth/oauth/start') {
+        if (!allowAuthAttempt(req.socket.remoteAddress)) return reply(res, 429, { error: 'Too many attempts. Try again later.' });
+        const body = await readJson(req, 8192);
+        if (!['google', 'apple'].includes(body?.provider)) return reply(res, 400, { error: 'Choose Google or Apple.' });
+        const settingsResponse = await supabase('/auth/v1/settings');
+        if (!settingsResponse.ok) return reply(res, 503, { error: 'Sign-in options are temporarily unavailable.' });
+        const settings = await settingsResponse.json();
+        if (settings.external?.[body.provider] !== true) return reply(res, 400, { error: 'This sign-in option is still being configured. Use email for now.' });
+        const verifier = randomBytes(32).toString('base64url');
+        const state = randomBytes(24).toString('hex');
+        const callback = new URL('/api/cloud-auth/oauth/callback', hostedOrigin || 'http://' + req.headers.host);
+        callback.searchParams.set('state', state);
+        const authorize = new URL('/auth/v1/authorize', supabaseUrl);
+        authorize.searchParams.set('provider', body.provider);
+        authorize.searchParams.set('redirect_to', callback.href);
+        authorize.searchParams.set('code_challenge', createHash('sha256').update(verifier).digest('base64url'));
+        authorize.searchParams.set('code_challenge_method', 's256');
+        return reply(res, 200, { url: authorize.href }, { 'Set-Cookie': oauthCookie(state + '.' + verifier, 600) });
+      }
+      if (method === 'GET' && path === '/api/cloud-auth/oauth/callback') {
+        const saved = /(?:^|;\s*)stu_oauth=([a-f0-9]{48})\.([A-Za-z0-9_-]{43})(?:;|$)/.exec(req.headers.cookie ?? '');
+        let session;
+        if (saved && sameSecret(saved[1], url.searchParams.get('state') || '') && !url.searchParams.has('error')) {
+          const code = url.searchParams.get('code');
+          if (code && code.length <= 2048) {
+            const response = await supabase('/auth/v1/token?grant_type=pkce', {
+              method: 'POST', body: { auth_code: code, code_verifier: saved[2] },
+            });
+            if (response.ok) session = await response.json();
+          }
+        }
+        const signedIn = Boolean(session?.access_token && session.refresh_token && session.user?.email_confirmed_at);
+        res.writeHead(303, {
+          Location: signedIn ? '/?view=profile' : '/?auth_error=oauth',
+          'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer',
+          'Set-Cookie': [oauthCookie('', 0), ...(signedIn ? cloudSessionHeaders(session)['Set-Cookie'] : [])],
+        });
+        return res.end();
+      }
       let token = /(?:^|;\s*)cloud_session=([A-Za-z0-9_.-]+)(?:;|$)/.exec(req.headers.cookie ?? '')?.[1];
       const refreshToken = /(?:^|;\s*)cloud_refresh=([A-Za-z0-9_-]+)(?:;|$)/.exec(req.headers.cookie ?? '')?.[1];
       async function currentAccount() {
@@ -338,16 +385,15 @@ createServer(async (req, res) => {
         if (!allowAuthAttempt(req.socket.remoteAddress)) return reply(res, 429, { error: 'Too many attempts. Try again later.' });
         const body = await readJson(req, 8192);
         const input = typeof body?.identifier === 'string' ? body.identifier.trim().toLowerCase() : '';
-        const number = input.replace(/[()\s-]/g, '');
-        const phone = /^\d{10}$/.test(number) ? '+91' + number : number;
-        const contact = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input) && input.length <= 254
-          ? { email: input } : /^\+[1-9]\d{9,14}$/.test(phone) ? { phone } : null;
-        if (!contact) return reply(res, 400, { error: 'Enter a valid email address or phone number.' });
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input) || input.length > 254) {
+          return reply(res, 400, { error: 'Enter a valid email address.' });
+        }
+        const contact = { email: input };
         const verify = path.endsWith('/verify');
         if (verify && !/^\d{6,10}$/.test(body.code ?? '')) return reply(res, 400, { error: 'Enter your verification code.' });
         const response = await supabase(verify ? '/auth/v1/verify' : '/auth/v1/otp', {
           method: 'POST',
-          body: verify ? { ...contact, token: body.code, type: contact.email ? 'email' : 'sms' } : { ...contact, create_user: true },
+          body: verify ? { ...contact, token: body.code, type: 'email' } : { ...contact, create_user: true },
         });
         if (!response.ok) {
           const payload = await response.json().catch(() => ({}));
